@@ -677,7 +677,7 @@ const LINK = {
   <details class="card">
     <summary>詳しい設定（ふだんは触らない。参加者用 URL では PILOT の値が使われる）</summary>
     <div class="row">
-      <label>診断の試行数（各課題）<input type="number" id="nTest" value="80" min="10" max="200"></label>
+      <label>診断の試行数（各課題）<input type="number" id="nTest" value="60" min="10" max="200"></label>
       <label>刺激の選び方<select id="selMode"><option value="adaptive">適応的（QUEST+ 型）</option><option value="grid">格子を順に（ブロック内で無作為）</option></select></label>
       <label>注意確認（各診断・各課題）<input type="number" id="nAttn" value="2" min="0" max="10"></label>
     </div>
@@ -730,16 +730,16 @@ const LINK = {
 <script>
 'use strict';
 const E = window.RWEngine;
-const VERSION = 'pilot-2026-12-30c';
+const VERSION = 'pilot-2026-12-30d';
 
 /* ============ 【P】パイロットの設定（ここだけ書き換えればよい） ============ */
 const PILOT = {
   contact: 'kawasaki@hosei.ac.jp',   // 説明画面に出る
   saveUrl: "https://script.google.com/macros/s/AKfycbxXnthkp231dZnwtAayMdTqS8lnAkXeHA0qv5vJUJbmJ3SaHF4Q2k7VF_vQtnTvaHG8lg/exec",                                     // 【P3】Google Apps Script の URL（/exec で終わる）。空のあいだは、最後にファイルを保存する形になる
   sendEvery: 16,                                   // 【P3】この試行数ごとに回答を送る
-  expectedMin: 50,                                 // 説明画面に出す所要時間（分）。計画書は「60分以内」
+  expectedMin: 45,                                 // 説明画面に出す所要時間（分）。計画書は「60分以内」
   trainTask: 'LN',                                 // 計画書どおり長音を訓練し、促音で転移を見る
-  nTest: 80, nAttn: 2, selMode: 'adaptive', prior: 'flat', breakEvery: 32,
+  nTest: 60, nAttn: 2, selMode: 'adaptive', prior: 'flat', breakEvery: 32,
   conditions: {                                    // 計画書の第1期の2条件。訓練の総試行数をそろえる
     A: { label: '本人の境界に合わせた2段階（段階1：F0を本人の境界に固定 → 段階2：F0の変動を戻す）', phases: [{ stage: 1, n: 64 }, { stage: 2, n: 64 }] },
     B: { label: 'F0を答えと無関係に変動（最初から全F0水準。Kondaurova & Francis 2010 の Inhibition 型）', phases: [{ stage: 'B', n: 128 }] },
