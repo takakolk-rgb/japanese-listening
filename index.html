@@ -30,6 +30,8 @@ details summary{cursor:pointer;font-weight:600}
 #trial{display:none;min-height:70vh;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 #prog{width:100%;max-width:520px;height:6px;background:var(--line);border-radius:3px;margin-bottom:28px}
 #progbar{height:100%;width:0;background:var(--acc);border-radius:3px}
+#progNote{margin:0;font-size:.85rem}
+.bar{height:10px;background:var(--line,#ddd);border-radius:5px;overflow:hidden;margin:.4rem 0 1rem}.bar div{height:100%;background:var(--acc)}
 #prompt{font-size:1.1rem;min-height:2em}
 .resp{display:flex;gap:22px;justify-content:center;margin:28px 0}
 .resp button{font-size:2rem;min-width:150px;padding:26px 10px;border-radius:16px}
@@ -336,7 +338,11 @@ window.RW_TEXTS = {
     listen: '聞いてください', which: 'どちらでしたか',
     fbOk: '正解：{w}', fbNg: 'ちがいます。正解は「{w}」',
     keys: 'キーボードでは F（左）・J（右）でも答えられます',
-    breakTitle: 'ひと休み', breakBody: '{N} 回のうち {n} 回が終わりました。準備ができたら続けてください。',
+    breakTitle: 'ひと休み', progAll: '全体の {p}%', breakAll: '全体の {p}% が終わりました。',
+    breakLeft: '残りの区切りは {k} つです。今までの速さで進むと、あと約 {min} 分です。',
+    breakSaved: 'ここまでの回答は保存されています。すぐに続けても、休んでもかまいません。',
+    breakCloseTitle: '長く休むとき', breakClose: 'このページは閉じてもかまいません。<b>{until}まで</b>に、<b>同じ機器の同じブラウザ</b>で、お送りしたリンクをもう一度開き、「続きから」を押してください。ここから再開できます。',
+    breakNoClose: '休んでもかまいません。このページは閉じずに、開いたままにしておいてください。', untilFmt: '{m}月{d}日 {h}時{min}分',
     // --- 終わり ---
     fbqTitle: '最後に',
     fbqDiff: '課題はどのくらい難しかったですか（1 = やさしい、5 = 難しい）',
@@ -357,7 +363,7 @@ window.RW_TEXTS = {
     resumeTooLate: '前回の開始から時間がたっているため、続きからは始められません。研究責任者に連絡してください（ID：{pid}）。',
     quit: '途中でやめる',
     quitTitle: '途中でやめますか',
-    quitBody: '途中でやめることはいつでもできますが、その場合、謝礼はお支払いできません。休むだけなら、開始から3時間以内であれば、同じリンクから続きを受けられます。<br>やめる場合は、ここまでの回答を研究に使ってよいか選んでください。',
+    quitBody: '途中でやめることはいつでもできますが、その場合、謝礼はお支払いできません。休むだけなら、開始から12時間以内であれば、同じ機器の同じブラウザで、同じリンクから続きを受けられます。<br>やめる場合は、ここまでの回答を研究に使ってよいか選んでください。',
     quitKeep: 'やめる（ここまでの回答は使ってよい）',
     quitDelete: 'やめる（ここまでの回答は消す）',
     quitKept: 'ありがとうございました。ここまでの回答を保存しました。あとで削除を希望するときは、ID <b>{pid}</b> を研究責任者に伝えてください。ブラウザを閉じてください。',
@@ -461,7 +467,11 @@ window.RW_TEXTS.vi = {
   listen: 'Hãy lắng nghe', which: 'Bạn nghe thấy từ nào?',
   fbOk: 'Đúng: {w}', fbNg: 'Chưa đúng. Đáp án đúng là "{w}"',
   keys: 'Bạn cũng có thể trả lời bằng bàn phím: F (trái), J (phải)',
-  breakTitle: 'Nghỉ một chút', breakBody: 'Đã xong {n} trên {N} lượt. Khi sẵn sàng, hãy tiếp tục.',
+  breakTitle: 'Nghỉ một chút', progAll: 'Toàn bộ: {p}%', breakAll: 'Đã hoàn thành {p}% toàn bộ nội dung.',
+  breakLeft: 'Còn lại {k} phần. Với tốc độ hiện tại, bạn cần khoảng {min} phút nữa.',
+  breakSaved: 'Các câu trả lời đến lúc này đã được lưu. Bạn có thể tiếp tục ngay hoặc nghỉ.',
+  breakCloseTitle: 'Khi muốn nghỉ lâu hơn', breakClose: 'Bạn có thể đóng trang này. Trước <b>{until}</b>, hãy mở lại đường liên kết đã được gửi bằng <b>cùng trình duyệt trên cùng thiết bị</b> và nhấn "Tiếp tục từ chỗ dở" để tiếp tục từ đây.',
+  breakNoClose: 'Bạn có thể nghỉ. Vui lòng không đóng trang này.', untilFmt: '{h}:{min} ngày {d}/{m}',
   // --- 終わり ---
   fbqTitle: 'Cuối cùng',
   fbqDiff: 'Bài tập khó đến mức nào? (1 = dễ, 5 = khó)',
@@ -482,7 +492,7 @@ window.RW_TEXTS.vi = {
   resumeTooLate: 'Đã quá lâu kể từ lần bắt đầu trước nên không thể tiếp tục. Vui lòng liên hệ người chịu trách nhiệm nghiên cứu (ID: {pid}).',
   quit: 'Dừng giữa chừng',
   quitTitle: 'Bạn muốn dừng giữa chừng?',
-  quitBody: 'Bạn có thể dừng bất cứ lúc nào, nhưng trong trường hợp đó chúng tôi không thể trả thù lao. Nếu chỉ muốn nghỉ, bạn có thể tiếp tục từ chỗ đang dở bằng cùng đường liên kết, trong vòng 3 giờ kể từ lúc bắt đầu.<br>Nếu dừng, vui lòng chọn có cho phép sử dụng các câu trả lời cho đến lúc này cho nghiên cứu hay không.',
+  quitBody: 'Bạn có thể dừng bất cứ lúc nào, nhưng trong trường hợp đó chúng tôi không thể trả thù lao. Nếu chỉ muốn nghỉ, bạn có thể tiếp tục từ chỗ đang dở bằng cùng đường liên kết, trên cùng thiết bị và trình duyệt, trong vòng 12 giờ kể từ lúc bắt đầu.<br>Nếu dừng, vui lòng chọn có cho phép sử dụng các câu trả lời cho đến lúc này cho nghiên cứu hay không.',
   quitKeep: 'Dừng (được phép sử dụng các câu trả lời cho đến lúc này)',
   quitDelete: 'Dừng (xóa các câu trả lời cho đến lúc này)',
   quitKept: 'Cảm ơn bạn. Các câu trả lời cho đến lúc này đã được lưu. Nếu sau này muốn xóa, hãy báo ID <b>{pid}</b> cho người chịu trách nhiệm nghiên cứu. Vui lòng đóng trình duyệt.',
@@ -565,7 +575,11 @@ window.RW_TEXTS.zh = {
   listen: '请听', which: '是哪一个？',
   fbOk: '正确：{w}', fbNg: '不对。正确答案是“{w}”',
   keys: '也可以用键盘的 F（左）・J（右）作答',
-  breakTitle: '休息一下', breakBody: '{N} 次中已完成 {n} 次。准备好后请继续。',
+  breakTitle: '休息一下', progAll: '总进度 {p}%', breakAll: '全部内容已完成 {p}%。',
+  breakLeft: '还剩 {k} 个部分。按您目前的速度，大约还需要 {min} 分钟。',
+  breakSaved: '到目前为止的回答已保存。您可以马上继续，也可以休息。',
+  breakCloseTitle: '想多休息一会儿时', breakClose: '可以关闭本页面。请在<b>{until}之前</b>，用<b>同一设备的同一浏览器</b>再次打开发送给您的链接，点击“从中断处继续”，即可从这里继续。',
+  breakNoClose: '您可以休息。请不要关闭本页面，保持打开状态。', untilFmt: '{m}月{d}日{h}点{min}分',
   // --- 終わり ---
   fbqTitle: '最后',
   fbqDiff: '任务有多难？（1 = 简单，5 = 难）',
@@ -586,7 +600,7 @@ window.RW_TEXTS.zh = {
   resumeTooLate: '距离上次开始已经过了较长时间，无法从中断处继续。请联系研究负责人（ID：{pid}）。',
   quit: '中途退出',
   quitTitle: '您要中途退出吗？',
-  quitBody: '您可以随时中途退出，但在这种情况下，我们无法支付酬谢。如果只是想休息，在开始后3小时以内，可以通过同一链接从中断处继续。<br>如果退出，请选择是否允许将到目前为止的回答用于研究。',
+  quitBody: '您可以随时中途退出，但在这种情况下，我们无法支付酬谢。如果只是想休息，在开始后12小时以内，可以用同一设备的同一浏览器，通过同一链接从中断处继续。<br>如果退出，请选择是否允许将到目前为止的回答用于研究。',
   quitKeep: '退出（可以使用到目前为止的回答）',
   quitDelete: '退出（删除到目前为止的回答）',
   quitKept: '谢谢您。到目前为止的回答已保存。如日后希望删除，请将ID <b>{pid}</b> 告知研究负责人。请关闭浏览器。',
@@ -701,6 +715,7 @@ const LINK = {
 <section id="screen" class="card"></section>
 <section id="trial">
   <div id="prog"><div id="progbar"></div></div>
+  <p class="mute" id="progNote"></p>
   <div id="prompt"></div>
   <div class="resp"><button id="bL" disabled></button><button id="bR" disabled></button></div>
   <div id="fb"></div>
@@ -712,7 +727,7 @@ const LINK = {
 <script>
 'use strict';
 const E = window.RWEngine;
-const VERSION = 'pilot-2026-12-30';
+const VERSION = 'pilot-2026-12-30b';
 
 /* ============ 【P】パイロットの設定（ここだけ書き換えればよい） ============ */
 const PILOT = {
@@ -734,7 +749,7 @@ const PILOT = {
   thresholds: { Wstar: 0.95, betaD: 0.975 },
   l1: ['ZH'],       // 【P4】母語の選択肢。パイロットは普通話が母語の方だけ。ベトナム語も含めるときは ['VN', 'ZH']
   langs: ['ja', 'zh'],  // 【P4】画面の言語。ベトナム語も含めるときは ['ja', 'vi', 'zh']（ベトナム語の文面は残してある）
-  resumeHours: 3,   // 【P2】中断後に続きから始められる時間（開始から）
+  resumeHours: 12,   // 【P2】中断後に続きから始められる時間（開始から）
 };
 
 /* ============ 刺激の設計（ここを変えれば別の刺激でも使える） ============ */
@@ -1027,7 +1042,8 @@ function buildPhases(cfg) {
   cfg.order.forEach(t => P.push({ type: 'test', when: 'post', task: t }));
   return P;
 }
-function save() { if (ENDED) return; try { localStorage.setItem(storeKey(S.cfg.pid), JSON.stringify(S)); } catch (e) { } }
+let SAVED_OK = false; // この機器に保存できたか。できないときは「閉じてもよい」と書かない
+function save() { if (ENDED) return; try { localStorage.setItem(storeKey(S.cfg.pid), JSON.stringify(S)); SAVED_OK = true; } catch (e) { SAVED_OK = false; } }
 function rngFrom(n) { return E.mulberry32((S.cfg.seed + n * 7919) >>> 0); }
 function rebuildPosteriors() {
   for (const k in POST) delete POST[k];
@@ -1138,7 +1154,7 @@ async function oneTrial(task, file, prog, feedbackAns, virtArgs) {
     await quitClosed();
     $('screen').style.display = 'none'; $('trial').style.display = 'flex';
     $('keysNote').textContent = T('keys');
-    $('progbar').style.width = (100 * prog) + '%';
+    const pg = overall(); $('progbar').style.width = (100 * pg.r) + '%'; $('progNote').textContent = T('progAll', { p: pg.pct });
     $('fb').textContent = ''; $('prompt').textContent = T('listen');
     setButtons(task, false);
     await sleep(400);
@@ -1185,6 +1201,8 @@ async function runPhase(p) {
   S.phaseIdx++;
   sendSoon();
   if (S.cfg.virt) { setTimeout(nextPhase, 0); return; }
+  save(); // 区切りの休憩中に閉じても、次の区切りから始まるように先に保存する
+  if (p.type !== 'practice' && S.phaseIdx < S.phases.length) await breakScreen();
   nextPhase();
 }
 async function runTest(p, key, done) {
@@ -1225,7 +1243,7 @@ async function runTest(p, key, done) {
     nMain++;
     record({ phaseKey: key, phase: 'test', when: p.when, kind: 'test', task: p.task, n_in_phase: nMain, cidx: ci, talker: c.talker, q: c.q, q_index: c.qi + 1, f0_st: c.f0, f0_index: c.fi + 1, D: c.D, F: c.F, T: c.T, file: c.file, resp: res.resp, rt_ms: res.rt, rt_onset_ms: res.rtOnset, replay: res.replay || 0, away: res.away || 0,
       Wstar_mean: +sm.Wstar.toFixed(4), Wstar_lo: sm.Wstar_lo, Wstar_hi: sm.Wstar_hi, Wsigned_mean: +sm.Wsigned.toFixed(4), P_F0dominant: +sm.P_F0dominant.toFixed(4), betaD_mean: +sm.betaD.toFixed(3), betaF_mean: +sm.betaF.toFixed(3), phaseEnd: nMain >= N ? 1 : 0 });
-    if (!S.cfg.virt && nMain < N && nMain % S.cfg.breakEvery === 0) await breakScreen(nMain, N);
+    if (restHere(nMain, N)) await breakScreen();
   }
 }
 async function runTrain(p, key, done) {
@@ -1240,10 +1258,33 @@ async function runTrain(p, key, done) {
     const it = list[i], c = C[it.cidx];
     const res = await oneTrial(p.task, c.file, i / list.length, it.ans, () => virtualAnswer(p.task, 'pre', c.D, c.F, c.T));
     record({ phaseKey: key, phase: 'train', stage: p.stage, kind: 'train', task: p.task, n_in_phase: i + 1, cidx: it.cidx, talker: c.talker, q: c.q, q_index: c.qi + 1, f0_st: c.f0, f0_index: c.fi + 1, D: c.D, F: c.F, T: c.T, file: c.file, resp: res.resp, correct_ans: it.ans, correct: +(res.resp === it.ans), rt_ms: res.rt, rt_onset_ms: res.rtOnset, replay: res.replay || 0, away: res.away || 0, boundary_f0_index: S.boundary[p.task] ? S.boundary[p.task].fi + 1 : '' });
-    if (!S.cfg.virt && i + 1 < list.length && (i + 1) % S.cfg.breakEvery === 0) await breakScreen(i + 1, list.length);
+    if (restHere(i + 1, list.length)) await breakScreen();
   }
 }
-function breakScreen(n, N) { return new Promise(res => showScreen(`<h2>${T('breakTitle')}</h2><p>${T('breakBody', { n, N })}</p>`, T('cont'), res)); }
+/* 休憩（2026-12-30、TKさんの試しを受けて変更）
+ * 進み具合は区切りごとに 0% に戻さず、全体で出す。閉じてよいことと、戻り方を書く。 */
+const phaseN = p => p.type === 'practice' ? practiceList().length : p.type === 'test' ? S.cfg.nTest + S.cfg.nAttn : p.n;
+function overall() {
+  const all = S.phases.reduce((s, p) => s + phaseN(p), 0), n = Math.min(all, S.trials.length), r = all ? n / all : 0;
+  return { all, n, r, pct: Math.floor(100 * r) };
+}
+function minutesLeft() { // 本人のこれまでの速さ（1 分以上あいたところは休憩とみて除く）から見積もる
+  const t = S.trials.map(x => Date.parse(x.time)), d = t.slice(1).map((x, i) => (x - t[i]) / 1000).filter(x => x > 0 && x < 60);
+  const o = overall(), per = d.length >= 8 ? d.reduce((s, x) => s + x, 0) / d.length : 4;
+  return Math.max(1, Math.ceil((o.all - o.n) * per / 60));
+}
+const restHere = (n, N) => !S.cfg.virt && n < N && n % S.cfg.breakEvery === 0 && N - n > S.cfg.breakEvery / 2; // 残りが少ないときは、区切りの終わりまで続ける
+function untilText() {
+  const t = new Date(Date.parse(S.startedAt) + PILOT.resumeHours * 3600e3);
+  return T('untilFmt', { m: t.getMonth() + 1, d: t.getDate(), h: t.getHours(), min: String(t.getMinutes()).padStart(2, '0') });
+}
+function breakScreen() {
+  const o = overall();
+  return new Promise(res => showScreen(`<h2>${T('breakTitle')}</h2>
+    <p><b>${T('breakAll', { p: o.pct })}</b></p><div class="bar"><div style="width:${100 * o.r}%"></div></div>
+    <p>${T('breakLeft', { k: S.phases.length - S.phaseIdx, min: minutesLeft() })}</p>
+    ${SAVED_OK ? `<p>${T('breakSaved')}</p><div class="q" id="restHow"><b>${T('breakCloseTitle')}</b><span>${T('breakClose', { until: untilText() })}</span></div>` : `<p>${T('breakNoClose')}</p>`}`, T('cont'), res));
+}
 
 /* ============ 結果 ============ */
 function summaryRows() {
