@@ -1,0 +1,1598 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日本語の音の聞き取り</title>
+<!--
+  改訂 2026-12-30：【P3】印。変更点は「変更点_20261230.md」。
+  パイロット版 2026-12-10（Claude）。元：再重みづけ訓練プログラム_20261108 の index.html（元ファイルは変更していない）。
+  変更点の一覧は「変更点とコメント_20261210.md」。コード中の【P】印が、パイロット版で足した・直した箇所。
+-->
+<style>
+:root{--bg:#f7f6f2;--card:#fff;--ink:#1d1d1b;--mute:#6b6a65;--line:#dedcd4;--acc:#2b5fb4;--ok:#1f7a4a;--ng:#b3372f;--btn:#eef2fa}
+@media (prefers-color-scheme:dark){:root{--bg:#18191b;--card:#232427;--ink:#ecebe6;--mute:#a3a29c;--line:#3a3b3f;--acc:#7da7ef;--ok:#5cc28c;--ng:#ef7f76;--btn:#2b3140}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans","Noto Sans JP","Noto Sans SC","Yu Gothic",sans-serif;line-height:1.6}
+main{max-width:760px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:14px 0}
+h1{font-size:1.35rem;margin:.4rem 0}h2{font-size:1.1rem;margin:.2rem 0 .6rem}
+label{display:block;margin:.45rem 0}
+.row{display:flex;flex-wrap:wrap;gap:10px 18px}.row>label{flex:1 1 200px}
+input[type=text],input[type=number],select,textarea{width:100%;padding:7px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font-size:1rem;font-family:inherit}
+input[type=checkbox],input[type=radio]{transform:scale(1.15);margin-right:6px}
+button{font:inherit;padding:10px 18px;border-radius:9px;border:1px solid var(--line);background:var(--btn);color:var(--ink);cursor:pointer}
+button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+button:disabled{opacity:.4;cursor:default}
+.mute{color:var(--mute);font-size:.9rem}
+details summary{cursor:pointer;font-weight:600}
+#trial{display:none;min-height:70vh;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#prog{width:100%;max-width:520px;height:6px;background:var(--line);border-radius:3px;margin-bottom:28px}
+#progbar{height:100%;width:0;background:var(--acc);border-radius:3px}
+#prompt{font-size:1.1rem;min-height:2em}
+.resp{display:flex;gap:22px;justify-content:center;margin:28px 0}
+.resp button{font-size:2rem;min-width:150px;padding:26px 10px;border-radius:16px}
+.hp button{font-size:1.6rem;min-width:90px}
+#fb{font-size:1.4rem;min-height:2em;font-weight:700}
+.ok{color:var(--ok)}.ng{color:var(--ng)}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+td,th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:right}th:first-child,td:first-child{text-align:left}
+.scroll{overflow-x:auto}
+.warn{border-left:4px solid var(--ng);padding-left:10px}
+.q{margin:.9rem 0}.q>b{display:block;margin-bottom:.2rem}
+.q label{display:inline-block;margin:.2rem 1rem .2rem 0}
+#screen{display:none}
+code{font-size:.85em}
+button{touch-action:manipulation}
+#trial{-webkit-user-select:none;user-select:none}
+@media (hover:none){#keysNote{display:none}} /* 【P3】スマホではキーボードの説明を出さない */
+@media (max-width:560px){main{padding:10px}.resp{gap:12px;width:100%}.resp button{flex:1 1 0;min-width:0;padding:30px 4px;font-size:1.8rem}#trial{min-height:78vh}}
+</style>
+<script>/* ===== 再重みづけ訓練プログラム：推定エンジン（UIに依存しない部分） =====
+ * パイロット版 2026-12-10（元：2026-11-08 版 engine.js。元ファイルは変更していない）
+ * 【変更点】
+ *  (1) makePrior: flatAbs=true のとき W=0 の格子点を 2 倍にし、|W| 上で一様にした
+ *      （旧版は |W|=0 だけ事前確率が半分で、事前平均 W* が 0.512 になっていた）
+ *  (2) summarize: |W|=0.5 ちょうどの格子点を P(F0優位) に半分だけ数える（旧版は 0 として扱っていた）
+ *  (3) βD・βF の周辺分布（対数のビン）と、前後比較 P(訓練後 βD > 訓練前 βD) を追加
+ *      （主要評価指標は βD とする計画書・2026-11-22 の検討に合わせた）
+ * 聞き手のモデル
+ *   P(長い) = λ/2 + (1-λ) * logistic( b + τ*T + βD*D + βF*F )
+ *   βD = S*(1-|W|),  βF = S*W   （W は符号つき。W* = |W| = |βF|/(|βD|+|βF|)）
+ *   D, F は課題×話者ごとに刺激範囲の端から端を -0.5〜+0.5 に揃えた値（F0Duration 75名分析と同じ尺度）
+ *   T は話者（女性の声 F = -0.5, 男性の声 M = +0.5）。
+ * 推定は格子上の事後分布（偏り b 11点 × 話者差 τ 7点 × 感度 S 10点（対数）× 符号つき W 41点）。
+ */
+(function (root) {
+  'use strict';
+
+  function linspace(a, b, n) { const o = []; for (let i = 0; i < n; i++) o.push(n === 1 ? a : a + (b - a) * i / (n - 1)); return o; }
+  function logspace(a, b, n) { return linspace(Math.log(a), Math.log(b), n).map(Math.exp); }
+  function logistic(x) { return 1 / (1 + Math.exp(-x)); }
+
+  function makeGrid(opt) {
+    opt = opt || {};
+    const g = {
+      B: linspace(opt.bMin ?? -5, opt.bMax ?? 5, opt.nB ?? 11),
+      T: linspace(opt.tMin ?? -4, opt.tMax ?? 4, opt.nT ?? 7),
+      S: logspace(opt.sMin ?? 0.5, opt.sMax ?? 20, opt.nS ?? 10),
+      W: linspace(-1, 1, opt.nW ?? 41),
+      lapse: opt.lapse ?? 0.04,
+    };
+    g.nB = g.B.length; g.nT = g.T.length; g.nS = g.S.length; g.nW = g.W.length;
+    g.blockW = g.nS * g.nT * g.nB;         // W が最外側：W ごとに連続した区間
+    g.N = g.nW * g.blockW;
+    return g;
+  }
+
+  // 候補刺激（条件×話者）ごとの尤度表 P(r=1 | θ) を前計算
+  function likelihoodTable(g, cand) {
+    const L = new Float32Array(g.N);
+    let k = 0;
+    const lam = g.lapse;
+    for (let iw = 0; iw < g.nW; iw++) {
+      const w = g.W[iw], aw = Math.abs(w);
+      for (let is = 0; is < g.nS; is++) {
+        const s = g.S[is], bD = s * (1 - aw), bF = s * w;
+        const lin0 = bD * cand.D + bF * cand.F;
+        for (let it = 0; it < g.nT; it++) {
+          const lin1 = lin0 + g.T[it] * cand.T;
+          for (let ib = 0; ib < g.nB; ib++) {
+            L[k++] = lam / 2 + (1 - lam) * logistic(g.B[ib] + lin1);
+          }
+        }
+      }
+    }
+    return L;
+  }
+
+  // 事前分布：W の重み（長さ nW）を与え、それ以外は一様（S は対数一様＝格子上で一様）
+  function makePrior(g, wWeights, flatAbs) {
+    const p = new Float64Array(g.N);
+    let tot = 0;
+    for (let iw = 0; iw < g.nW; iw++) {
+      let ww = wWeights ? wWeights[iw] : 1;
+      if (!wWeights && flatAbs && Math.abs(g.W[iw]) < 1e-9) ww = 2; // 変更(1)
+      for (let j = 0; j < g.blockW; j++) { p[iw * g.blockW + j] = ww; tot += ww; }
+    }
+    for (let i = 0; i < g.N; i++) p[i] /= tot;
+    return p;
+  }
+
+  // 実測の個人値（符号つき W）からカーネル密度で W の事前重みを作る
+  function kdeWeights(g, values, bw) {
+    bw = bw || 0.12;
+    const w = g.W.map(x => {
+      let s = 0; for (const v of values) s += Math.exp(-0.5 * ((x - v) / bw) ** 2);
+      return s;
+    });
+    const m = Math.max(...w);
+    return w.map(v => Math.max(v / m, 0.02)); // 裾を完全には 0 にしない
+  }
+
+  function update(g, post, L, r) {
+    let tot = 0;
+    if (r === 1) { for (let i = 0; i < g.N; i++) { post[i] *= L[i]; tot += post[i]; } }
+    else { for (let i = 0; i < g.N; i++) { post[i] *= (1 - L[i]); tot += post[i]; } }
+    for (let i = 0; i < g.N; i++) post[i] /= tot;
+  }
+
+  function marginalW(g, post) {
+    const m = new Float64Array(g.nW);
+    for (let iw = 0; iw < g.nW; iw++) { let s = 0; const o = iw * g.blockW; for (let j = 0; j < g.blockW; j++) s += post[o + j]; m[iw] = s; }
+    return m;
+  }
+
+  function entropy(m) { let h = 0; for (const p of m) if (p > 1e-300) h -= p * Math.log(p); return h; }
+
+  // 次の1試行で W の事後エントロピーが最も下がる候補を選ぶ（QUEST+ 型）。上位 topK から無作為に1つ。
+  function chooseNext(g, post, tables, rng, topK) {
+    topK = topK || 3;
+    const mW = marginalW(g, post);
+    const scores = [];
+    for (let c = 0; c < tables.length; c++) {
+      const L = tables[c];
+      const A = new Float64Array(g.nW);
+      let p1 = 0;
+      for (let iw = 0; iw < g.nW; iw++) {
+        let s = 0; const o = iw * g.blockW;
+        for (let j = 0; j < g.blockW; j++) s += post[o + j] * L[o + j];
+        A[iw] = s; p1 += s;
+      }
+      const m1 = new Float64Array(g.nW), m0 = new Float64Array(g.nW);
+      for (let iw = 0; iw < g.nW; iw++) { m1[iw] = A[iw] / p1; m0[iw] = (mW[iw] - A[iw]) / (1 - p1); }
+      scores.push({ c, eh: p1 * entropy(m1) + (1 - p1) * entropy(m0) });
+    }
+    scores.sort((a, b) => a.eh - b.eh);
+    const k = Math.min(topK, scores.length);
+    return scores[Math.floor(rng() * k)].c;
+  }
+
+  function summarize(g, post) {
+    let mb = 0, mt = 0, ms = 0, mw = 0, maw = 0, pDom = 0, mbD = 0, mbF = 0;
+    const mW = marginalW(g, post);
+    let k = 0;
+    for (let iw = 0; iw < g.nW; iw++) {
+      const w = g.W[iw], aw = Math.abs(w);
+      for (let is = 0; is < g.nS; is++) {
+        const s = g.S[is];
+        for (let it = 0; it < g.nT; it++) {
+          for (let ib = 0; ib < g.nB; ib++) {
+            const p = post[k++];
+            mb += p * g.B[ib]; mt += p * g.T[it]; ms += p * Math.log(s); mw += p * w; maw += p * aw;
+            mbD += p * s * (1 - aw); mbF += p * s * w;
+            if (aw > 0.5 + 1e-9) pDom += p; else if (Math.abs(aw - 0.5) < 1e-9) pDom += p / 2; // 変更(2)
+          }
+        }
+      }
+    }
+    // |W| の 95% 区間（格子上の累積）
+    const absM = new Map();
+    g.W.forEach((w, i) => { const a = Math.round(Math.abs(w) * 1000) / 1000; absM.set(a, (absM.get(a) || 0) + mW[i]); });
+    const absVals = [...absM.keys()].sort((a, b) => a - b);
+    let cum = 0, lo = null, hi = null;
+    for (const a of absVals) { cum += absM.get(a); if (lo === null && cum >= 0.025) lo = a; if (hi === null && cum >= 0.975) hi = a; }
+    return {
+      bias: mb, talker: mt, sens: Math.exp(ms), Wsigned: mw, Wstar: maw, Wstar_lo: lo, Wstar_hi: hi,
+      P_F0dominant: pDom, betaD: mbD, betaF: mbF, entropyW: entropy(mW),
+      absMarg: absVals.map(a => [a, absM.get(a)]),
+    };
+  }
+
+  // P(訓練後の W* < 訓練前の W*)：2つの独立な事後分布の |W| 周辺から計算（同じ格子点は数えない＝厳しめ）
+  function probDecrease(preAbs, postAbs) {
+    let p = 0, tie = 0;
+    for (const [a1, p1] of preAbs) for (const [a2, p2] of postAbs) { if (a2 < a1 - 1e-9) p += p1 * p2; else if (Math.abs(a2 - a1) < 1e-9) tie += p1 * p2; }
+    return { P: p, P_tie: tie };
+  }
+
+  // 変更(3)：βD（または βF の絶対値）の周辺分布を対数ビンで作る
+  const BETA_EDGES = (function () { const e = []; for (let i = 0; i <= 60; i++) e.push(Math.exp(Math.log(0.01) + (Math.log(40) - Math.log(0.01)) * i / 60)); return e; })();
+  function betaMarg(g, post, which) {
+    const h = new Float64Array(BETA_EDGES.length + 1); let k = 0;
+    for (let iw = 0; iw < g.nW; iw++) {
+      const aw = Math.abs(g.W[iw]);
+      for (let is = 0; is < g.nS; is++) {
+        const v = which === 'F' ? g.S[is] * aw : g.S[is] * (1 - aw);
+        let bin = 0; while (bin < BETA_EDGES.length && v >= BETA_EDGES[bin]) bin++;
+        let s = 0; for (let j = 0; j < g.nT * g.nB; j++) s += post[k++];
+        h[bin] += s;
+      }
+    }
+    return Array.from(h);
+  }
+  // P(訓練後の値 > 訓練前の値)。同じビンは数えない（厳しめ）
+  function probIncreaseHist(preH, postH) {
+    let p = 0, tie = 0, cumPre = 0;
+    for (let i = 0; i < postH.length; i++) { p += postH[i] * cumPre; tie += postH[i] * preH[i]; cumPre += preH[i]; }
+    return { P: p, P_tie: tie };
+  }
+
+  // 個人の境界：D = 0（中央）で、話者平均の予測 P(長い) が 0.5 に最も近い F0 水準
+  function personalBoundary(g, post, Flevels) {
+    const res = Flevels.map((F, idx) => {
+      let pr = 0;
+      for (const T of [-0.5, 0.5]) {
+        const L = likelihoodTable(g, { D: 0, F, T });
+        let s = 0; for (let i = 0; i < g.N; i++) s += post[i] * L[i];
+        pr += s / 2;
+      }
+      return { idx, F, P: pr };
+    });
+    const mid = (Flevels.length - 1) / 2;
+    res.sort((a, b) => (Math.abs(a.P - 0.5) - Math.abs(b.P - 0.5)) || (Math.abs(a.idx - mid) - Math.abs(b.idx - mid)));
+    return { best: res[0], all: res.sort((a, b) => a.idx - b.idx) };
+  }
+
+  // 乱数（再現できるように種つき）
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+  function shuffle(arr, rng) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+  // 仮想の聞き手（動作確認用）
+  function virtualResponse(v, cand, rng) {
+    const bD = v.S * (1 - Math.abs(v.W)), bF = v.S * v.W;
+    const p = v.lapse / 2 + (1 - v.lapse) * logistic(v.b + v.tau * cand.T + bD * cand.D + bF * cand.F);
+    return rng() < p ? 1 : 0;
+  }
+
+  root.RWEngine = { makeGrid, likelihoodTable, makePrior, kdeWeights, update, marginalW, chooseNext, summarize, probDecrease, betaMarg, probIncreaseHist, BETA_EDGES, personalBoundary, mulberry32, shuffle, virtualResponse, logistic };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>/* ===== 参加者に見せる文（パイロット版 2026-12-10、2026-12-30 改訂） =====
+ * 言語：ja（日本語）、vi（ベトナム語）、zh（中国語・簡体字）
+ * - 説明と同意の文は、倫理審査に出した研究計画書（2026-12-09 提出版）の内容に合わせて書いた要約です。
+ *   承認された「説明文書」と食い違う場合は、説明文書のほうに合わせて直してください。
+ * - vi と zh は機械的な下訳です。母語話者の確認を受けるまで本番に使わないでください。
+ * - {pid} {min} {n} {N} などの波かっこは、プログラムが中身を入れる場所です。消さないでください。
+ * - 刺激の語（ねけ・ねーけ・ねっけ）はどの言語でも仮名のまま表示します。
+ */
+window.RW_TEXTS = {
+  ja: {
+    langName: '日本語',
+    chooseLang: '使う言語を選んでください / Chọn ngôn ngữ / 请选择语言',
+    title: '日本語の音の聞き取り（長い音・つまる音）',
+    next: '次へ', start: 'はじめる', cont: '続ける', back: '戻る', submit: '送信する',
+    required: '必須の項目に答えてください。',
+    // --- 説明 ---
+    infoTitle: '研究への参加についての説明',
+    infoBody: `<p>この研究は、日本語の「長い音（例：ねーけ）」と「つまる音（例：ねっけ）」を聞き分けるとき、学習者が音のどの特徴を使っているかを一人ひとり調べ、それに合わせた聞き取り練習の効果を確かめるものです。</p>
+<ul>
+<li><b>研究責任者</b>：川﨑 貴子（法政大学文学部 教授）</li>
+<li><b>内容</b>：短い語を聞いて、聞こえた語を画面のボタンで選びます。練習の段階では、答えのあとに正解が表示されます。全部で約 {min} 分です（休憩を含みます）。</li>
+<li><b>音声と練習</b>：聞いていただくのは、録音した音声や人工の音声を加工したものです。練習の方法は人によって違い、効果には個人差があります。</li>
+<li><b>用意するもの</b>：パソコン、スマートフォン、タブレットのどれか。ヘッドホンまたはイヤホン（できれば有線）。静かな場所。</li>
+<li><b>負担</b>：聞き続けることで疲れることがあります。休憩画面では自由に休んでください。音量は自分で聞きやすく調整してください。気分が悪くなったら、いつでもやめられます（画面右下の「途中でやめる」、またはブラウザを閉じる）。</li>
+<li><b>中間的な音</b>：正解のない、どちらとも言えない音も含まれます。成績はあなたの評価には使いません。</li>
+<li><b>自由意思</b>：参加は自由です。断っても、途中でやめても、不利益はありません（途中でやめた場合の謝礼は、下の「謝礼」のとおりです）。</li>
+<li><b>データ</b>：回答には氏名を付けず、研究用ID（{pid}）で管理します。終わったあとでも、研究責任者にIDを伝えればデータを削除します。ただし、結果を公表したあとは取り除けないことがあります。</li>
+<li><b>回答の保存先</b>：回答は、Googleのサービス（スプレッドシート）に保存されます。サーバーは海外にあることがあります。氏名は回答と一緒に保存しません。</li>
+<li><b>謝礼</b>：最後まで終えた方に5,000円をお支払いします。途中でやめることはいつでもできますが、その場合、謝礼はお支払いできません。</li>
+<li><b>問い合わせ</b>：研究責任者（{contact}）</li>
+</ul>
+<p>くわしくは、別にお送りした説明文書を読んでください。</p>`,
+    // --- 同意 ---
+    consentTitle: '同意',
+    consentMain: '説明を読み、内容を理解しました。この研究に参加することに同意します。',
+    consentAge: '18歳以上です。',
+    consentOptTitle: '次の項目は、それぞれ自由に選べます（選ばなくても参加できます）。',
+    optLink: '以前に参加した知覚実験・録音のデータと、今回のデータを照合してよい',
+    optLinkId: '以前の実験の参加者ID（わかれば）',
+    optOSF: '個人が特定できない形にしたデータを、研究用のデータ公開サイト（OSF）で公開してよい',
+    optContact: '今後の研究の案内を受け取ってよい（連絡は研究責任者から別に行います）',
+    yes: 'はい', no: 'いいえ',
+    noConsent: '同意しない場合は、ここで終わりです。ブラウザを閉じてください。ありがとうございました。',
+    // --- 背景の質問 ---
+    bgTitle: 'あなたについての質問',
+    bgL1: '母語', bgL1Opts: ['ベトナム語', '普通話（標準中国語）', 'その他'], bgL1Other: '「その他」の場合、言語名',
+    bgDialect: '普通話のほかに話す中国語の方言（広東語、閩南語、呉語など）。なければ「なし」と書いてください',
+    bgAge: '年齢',
+    bgStudyYears: '日本語を勉強している期間（年）',
+    bgJLPT: '日本語能力試験（JLPT）の級', bgJLPTOpts: ['N1', 'N2', 'N3', 'N4', 'N5', '受けていない'],
+    bgJapanMonths: '日本に住んでいる（住んでいた）期間（月）',
+    bgHearing: '耳が聞こえにくい、または耳の病気で治療中ですか', bgHearingOpts: ['いいえ', 'はい'],
+    bgPhones: '今使っているもの', bgPhonesOpts: ['有線のヘッドホン', '有線のイヤホン', 'ワイヤレス（Bluetooth）', 'スピーカー', 'わからない'],
+    excluded: 'ご協力ありがとうございます。この研究は、募集の対象の言語が母語でない方、耳が聞こえにくい方や治療中の方、18歳未満の方には参加をお願いしていません。ここで終わりです。ブラウザを閉じてください。',
+    // --- 音量とヘッドホン ---
+    volTitle: '音量の調整',
+    volBody: 'ヘッドホンをつけてください。下のボタンで音を鳴らし、はっきり聞こえて、うるさくない音量に合わせてください。このあとは音量を変えないでください。',
+    volPlay: '音を鳴らす',
+    hpTitle: 'ヘッドホンの確認',
+    hpBody: '3つの雑音が順に流れます。そのうち1つだけ、雑音の中に<b>かすかな「ピー」という音の高さ</b>が聞こえます。それが何番目だったかを選んでください。全部で {n} 回です。ヘッドホンでないと聞こえにくい音です。',
+    hpQ: '音の高さが聞こえたのは何番目でしたか',
+    hpPass: '確認できました。次に進みます。',
+    hpFail: 'うまく聞き取れなかったようです。ヘッドホンがきちんとつながっているか、左右とも耳に当たっているか確かめて、もう一度やってください。',
+    hpRetry: 'もう一度',
+    hpFail2: 'このまま続けてください。',
+    // --- 課題 ---
+    practiceIntro: '<h2>練習</h2><p>「ねけ」「ねーけ」「ねっけ」のような音が聞こえます。画面に出る2つのうち、聞こえたほうを押してください。練習では正解が表示されます。</p>',
+    testIntro: '<h2>{title}</h2><p>「<b>{a}</b>」か「<b>{b}</b>」のどちらかが聞こえます。聞こえたほうを押してください。正解は表示されません。迷ったら、近いと思うほうを選んでください。</p>',
+    trainIntro: '<h2>{title}</h2><p>「<b>{a}</b>」か「<b>{b}</b>」のどちらかが聞こえます。答えると、正解が表示されます。<b>音の長さ</b>に注意して聞いてください。</p>',
+    titlePractice: '練習', titleTest1: '聞き取り：{task}', titleTest2: '聞き取り（2回目）：{task}', titleTrain: '練習 {k}：{task}',
+    taskLN: '長い音', taskGM: 'つまる音',
+    listen: '聞いてください', which: 'どちらでしたか',
+    fbOk: '正解：{w}', fbNg: 'ちがいます。正解は「{w}」',
+    keys: 'キーボードでは F（左）・J（右）でも答えられます',
+    breakTitle: 'ひと休み', breakBody: '{N} 回のうち {n} 回が終わりました。準備ができたら続けてください。',
+    // --- 終わり ---
+    fbqTitle: '最後に',
+    fbqDiff: '課題はどのくらい難しかったですか（1 = やさしい、5 = 難しい）',
+    fbqTired: 'どのくらい疲れましたか（1 = 疲れていない、5 = とても疲れた）',
+    fbqTrouble: '音が途切れた、画面が止まったなど、困ったことはありましたか',
+    fbqComment: '感想（自由に書いてください）',
+    sending: 'データを送っています。画面を閉じないでください…',
+    sentOk: 'データを送りました。',
+    sentNg: 'データを自動で送れませんでした。下のボタンでファイルを保存し、研究責任者にメールで送ってください。',
+    saveFile: 'データのファイルを保存',
+    endTitle: 'おつかれさまでした',
+    endBody: 'これで終わりです。ご協力ありがとうございました。あなたの研究用IDは <b>{pid}</b> です。データの削除を希望するときは、このIDを研究責任者に伝えてください。',
+    resumeAsk: '前回の続きがあります。続きから始めますか。',
+    resumeYes: '続きから', resumeNo: '最初から（前回の記録は残ります）',
+    noPhone: 'この画面は小さすぎるようです。パソコンで開いてください。',
+    // 【P2】追加
+    close: '終了する',
+    resumeTooLate: '前回の開始から時間がたっているため、続きからは始められません。研究責任者に連絡してください（ID：{pid}）。',
+    quit: '途中でやめる',
+    quitTitle: '途中でやめますか',
+    quitBody: '途中でやめることはいつでもできますが、その場合、謝礼はお支払いできません。休むだけなら、開始から3時間以内であれば、同じリンクから続きを受けられます。<br>やめる場合は、ここまでの回答を研究に使ってよいか選んでください。',
+    quitKeep: 'やめる（ここまでの回答は使ってよい）',
+    quitDelete: 'やめる（ここまでの回答は消す）',
+    quitKept: 'ありがとうございました。ここまでの回答を保存しました。あとで削除を希望するときは、ID <b>{pid}</b> を研究責任者に伝えてください。ブラウザを閉じてください。',
+    quitDone: 'ありがとうございました。回答は消しました。ブラウザを閉じてください。',
+    // 【P3】追加
+  chkTitle: "音の確認",
+  chkBody: "「ポンポン」という音が、くり返し鳴っています。聞こえますか。",
+  chkHear: "聞こえる",
+  chkNo: "聞こえない",
+  chkHelp: "音量と、消音になっていないかを確かめてください。ヘッドホンやイヤホンは、つなぎ直してみてください。それでも聞こえないときは、ブラウザをいったん終了して、このページを開き直してください。ここまでの回答は残っています。",
+  reTitle: "音をつなぎ直します",
+  reBody: "画面から離れたため、またはヘッドホンの接続が変わったため、音が止まりました。「続ける」を押すと、同じところから始まります。",
+  resend: "もう一度送る",
+  badLink: "参加用のリンクが途中で切れているようです。お送りしたリンクを、もう一度そのまま開いてください。",
+  delNg: "回答を消す連絡を、まだ送れていません。通信を確かめて、「もう一度送る」を押してください。送れないときは、ID <b>{pid}</b> を研究責任者に伝えてください。",
+  loading: '音声を読み込んでいます…', loadFail: '音声を読み込めませんでした。ページを開き直すか、研究責任者に連絡してください。',
+  },
+  vi: null, // 下訳を入れる（未翻訳のあいだは日本語を表示）
+  zh: null,
+};
+</script>
+<script>/* ===== vi（ベトナム語）・zh（中国語・簡体字）の文 =====
+ * 機械的な下訳（2026-12-10、2026-12-30 改訂、Claude）。母語話者の確認を受けるまで本番に使わないこと。
+ * texts_pilot.js のあとに読み込むこと（window.RW_TEXTS.vi / .zh を上書きする）。
+ *
+ * 訳語に自信がないもの（日本語の原文 → vi / zh）：
+ * - つまる音 → vi「âm ngắt」（「âm lặp」「âm xúc」とも言う）／ zh「促音」
+ * - 長い音 → vi「âm dài」（「trường âm」とも言う）／ zh「长音」
+ * - かすかな「ピー」という音の高さ → vi「một cao độ "bíp" rất khẽ」／ zh「微弱的“哔”的音高」
+ * - 研究責任者 → vi「người chịu trách nhiệm nghiên cứu」／ zh「研究负责人」
+ * - 研究用ID → vi「ID nghiên cứu」／ zh「研究用ID」
+ * - 謝礼 → vi「Thù lao」／ zh「酬谢」（「报酬」「酬金」も候補）
+ * - 知覚実験 → vi「thí nghiệm tri giác」／ zh「感知实验」
+ * - 中間的な音 → vi「Âm trung gian」／ zh「中间音」
+ * - 普通話（母語の選択肢）→ zh「普通话（标准汉语）」
+ * - おつかれさまでした → vi「Bạn đã vất vả rồi」／ zh「辛苦了」
+ * - ヘッドホン／イヤホン → vi「tai nghe chụp／tai nghe nhét tai」／ zh「头戴式耳机／入耳式耳机」
+ */
+window.RW_TEXTS.vi = {
+  langName: 'Tiếng Việt',
+  chooseLang: '使う言語を選んでください / Chọn ngôn ngữ / 请选择语言',
+  title: 'Nghe phân biệt âm tiếng Nhật (âm dài, âm ngắt)',
+  next: 'Tiếp theo', start: 'Bắt đầu', cont: 'Tiếp tục', back: 'Quay lại', submit: 'Gửi',
+  required: 'Vui lòng trả lời các mục bắt buộc.',
+  // --- 説明 ---
+  infoTitle: 'Thông tin về việc tham gia nghiên cứu',
+  infoBody: `<p>Nghiên cứu này tìm hiểu, đối với từng người học, những đặc điểm nào của âm thanh mà người học sử dụng khi phân biệt "âm dài (ví dụ: ねーけ)" và "âm ngắt (ví dụ: ねっけ)" trong tiếng Nhật, và kiểm chứng hiệu quả của bài luyện nghe được điều chỉnh phù hợp với đặc điểm đó.</p>
+<ul>
+<li><b>Người chịu trách nhiệm nghiên cứu</b>: Kawasaki Takako (Giáo sư, Khoa Văn, Đại học Hosei)</li>
+<li><b>Nội dung</b>: Bạn nghe các từ ngắn và chọn từ mình nghe được bằng các nút trên màn hình. Trong giai đoạn luyện tập, đáp án đúng sẽ được hiển thị sau khi bạn trả lời. Tổng thời gian khoảng {min} phút (bao gồm thời gian nghỉ).</li>
+<li><b>Âm thanh và phần luyện tập</b>: Âm thanh bạn nghe được tạo ra bằng cách chỉnh sửa giọng nói đã ghi âm hoặc giọng nói nhân tạo. Cách luyện tập khác nhau tùy người, và hiệu quả cũng khác nhau ở mỗi người.</li>
+<li><b>Cần chuẩn bị</b>: Một trong các thiết bị: máy tính, điện thoại thông minh hoặc máy tính bảng; tai nghe chụp hoặc tai nghe nhét tai (nếu được, nên dùng loại có dây); một nơi yên tĩnh.</li>
+<li><b>Gánh nặng</b>: Bạn có thể bị mệt do phải nghe liên tục. Ở màn hình nghỉ, bạn có thể nghỉ tùy ý. Hãy tự điều chỉnh âm lượng sao cho dễ nghe. Nếu cảm thấy không khỏe, bạn có thể dừng bất cứ lúc nào (nút "Dừng giữa chừng" ở góc dưới bên phải màn hình, hoặc đóng trình duyệt).</li>
+<li><b>Âm trung gian</b>: Có cả những âm không có đáp án đúng, không thể nói là thuộc bên nào. Kết quả sẽ không được dùng để đánh giá bạn.</li>
+<li><b>Tự nguyện</b>: Việc tham gia là tự nguyện. Bạn sẽ không chịu bất lợi nào nếu từ chối hoặc dừng giữa chừng (về thù lao khi dừng giữa chừng, xem mục "Thù lao" bên dưới).</li>
+<li><b>Dữ liệu</b>: Câu trả lời không gắn với họ tên mà được quản lý bằng ID nghiên cứu ({pid}). Kể cả sau khi đã kết thúc, nếu bạn báo ID cho người chịu trách nhiệm nghiên cứu, dữ liệu sẽ được xóa. Tuy nhiên, sau khi kết quả đã được công bố, có thể không loại bỏ được dữ liệu.</li>
+<li><b>Nơi lưu câu trả lời</b>: Câu trả lời được lưu trên dịch vụ của Google (Google Trang tính). Máy chủ có thể đặt ở ngoài Nhật Bản. Họ tên của bạn không được lưu cùng với câu trả lời.</li>
+<li><b>Thù lao</b>: Người hoàn thành đến cuối sẽ được trả 5.000 yên. Bạn có thể dừng giữa chừng bất cứ lúc nào, nhưng trong trường hợp đó chúng tôi không thể trả thù lao.</li>
+<li><b>Liên hệ</b>: Người chịu trách nhiệm nghiên cứu ({contact})</li>
+</ul>
+<p>Để biết chi tiết, vui lòng đọc tài liệu giải thích đã được gửi riêng cho bạn.</p>`,
+  // --- 同意 ---
+  consentTitle: 'Đồng ý',
+  consentMain: 'Tôi đã đọc phần giải thích và hiểu nội dung. Tôi đồng ý tham gia nghiên cứu này.',
+  consentAge: 'Tôi từ 18 tuổi trở lên.',
+  consentOptTitle: 'Bạn có thể tự do lựa chọn từng mục dưới đây (không chọn vẫn có thể tham gia).',
+  optLink: 'Cho phép đối chiếu dữ liệu của các thí nghiệm tri giác và ghi âm mà tôi đã tham gia trước đây với dữ liệu lần này',
+  optLinkId: 'ID người tham gia trong thí nghiệm trước (nếu biết)',
+  optOSF: 'Cho phép công khai dữ liệu đã được xử lý để không thể xác định cá nhân trên trang công khai dữ liệu nghiên cứu (OSF)',
+  optContact: 'Đồng ý nhận thông tin về các nghiên cứu sau này (người chịu trách nhiệm nghiên cứu sẽ liên hệ riêng)',
+  yes: 'Có', no: 'Không',
+  noConsent: 'Nếu bạn không đồng ý, phần tham gia kết thúc tại đây. Vui lòng đóng trình duyệt. Xin cảm ơn bạn.',
+  // --- 背景の質問 ---
+  bgTitle: 'Câu hỏi về bạn',
+  bgL1: 'Tiếng mẹ đẻ', bgL1Opts: ['Tiếng Việt', 'Tiếng Trung', 'Khác'], bgL1Other: 'Nếu chọn "Khác", hãy ghi tên ngôn ngữ',
+  bgDialect: 'Các phương ngữ tiếng Trung khác mà bạn nói ngoài tiếng phổ thông (tiếng Quảng Đông, Mân Nam, Ngô...). Nếu không có, hãy ghi "không"',
+  bgAge: 'Tuổi',
+  bgStudyYears: 'Thời gian học tiếng Nhật (năm)',
+  bgJLPT: 'Cấp độ Kỳ thi Năng lực Nhật ngữ (JLPT)', bgJLPTOpts: ['N1', 'N2', 'N3', 'N4', 'N5', 'Chưa thi'],
+  bgJapanMonths: 'Thời gian đang sống (đã từng sống) ở Nhật Bản (tháng)',
+  bgHearing: 'Bạn có bị nghe kém hoặc đang điều trị bệnh về tai không?', bgHearingOpts: ['Không', 'Có'],
+  bgPhones: 'Thiết bị bạn đang dùng', bgPhonesOpts: ['Tai nghe chụp có dây', 'Tai nghe nhét tai có dây', 'Không dây (Bluetooth)', 'Loa', 'Không biết'],
+  excluded: 'Cảm ơn sự hợp tác của bạn. Nghiên cứu này không mời những người có tiếng mẹ đẻ không thuộc ngôn ngữ được tuyển, người bị nghe kém, người đang điều trị, hoặc người dưới 18 tuổi tham gia. Phần tham gia kết thúc tại đây. Vui lòng đóng trình duyệt.',
+  // --- 音量とヘッドホン ---
+  volTitle: 'Điều chỉnh âm lượng',
+  volBody: 'Vui lòng đeo tai nghe. Nhấn nút bên dưới để phát âm thanh, rồi chỉnh âm lượng sao cho nghe rõ mà không quá to. Sau bước này, vui lòng không thay đổi âm lượng.',
+  volPlay: 'Phát âm thanh',
+  hpTitle: 'Kiểm tra tai nghe',
+  hpBody: 'Ba đoạn tạp âm sẽ được phát lần lượt. Chỉ ở một đoạn trong số đó, bạn sẽ nghe thấy <b>một cao độ "bíp" rất khẽ</b> lẫn trong tạp âm. Hãy chọn xem đó là đoạn thứ mấy. Tổng cộng có {n} lần. Đây là âm khó nghe nếu không dùng tai nghe.',
+  hpQ: 'Bạn nghe thấy cao độ đó ở đoạn thứ mấy?',
+  hpPass: 'Đã kiểm tra xong. Chuyển sang bước tiếp theo.',
+  hpFail: 'Có vẻ bạn chưa nghe được rõ. Vui lòng kiểm tra xem tai nghe đã được kết nối đúng chưa và cả hai bên đã áp vào tai chưa, rồi làm lại một lần nữa.',
+  hpRetry: 'Làm lại',
+  hpFail2: 'Bạn hãy cứ tiếp tục.',
+  // --- 課題 ---
+  practiceIntro: '<h2>Luyện tập</h2><p>Bạn sẽ nghe các âm như "ねけ", "ねーけ", "ねっけ". Trong hai lựa chọn hiện trên màn hình, hãy nhấn vào từ mà bạn nghe được. Trong phần luyện tập, đáp án đúng sẽ được hiển thị.</p>',
+  testIntro: '<h2>{title}</h2><p>Bạn sẽ nghe một trong hai từ "<b>{a}</b>" hoặc "<b>{b}</b>". Hãy nhấn vào từ mà bạn nghe được. Đáp án đúng sẽ không được hiển thị. Nếu phân vân, hãy chọn từ mà bạn thấy gần hơn.</p>',
+  trainIntro: '<h2>{title}</h2><p>Bạn sẽ nghe một trong hai từ "<b>{a}</b>" hoặc "<b>{b}</b>". Sau khi bạn trả lời, đáp án đúng sẽ được hiển thị. Hãy chú ý đến <b>độ dài của âm</b> khi nghe.</p>',
+  titlePractice: 'Luyện tập', titleTest1: 'Nghe: {task}', titleTest2: 'Nghe (lần 2): {task}', titleTrain: 'Luyện tập {k}: {task}',
+  taskLN: 'Âm dài', taskGM: 'Âm ngắt',
+  listen: 'Hãy lắng nghe', which: 'Bạn nghe thấy từ nào?',
+  fbOk: 'Đúng: {w}', fbNg: 'Chưa đúng. Đáp án đúng là "{w}"',
+  keys: 'Bạn cũng có thể trả lời bằng bàn phím: F (trái), J (phải)',
+  breakTitle: 'Nghỉ một chút', breakBody: 'Đã xong {n} trên {N} lượt. Khi sẵn sàng, hãy tiếp tục.',
+  // --- 終わり ---
+  fbqTitle: 'Cuối cùng',
+  fbqDiff: 'Bài tập khó đến mức nào? (1 = dễ, 5 = khó)',
+  fbqTired: 'Bạn mệt đến mức nào? (1 = không mệt, 5 = rất mệt)',
+  fbqTrouble: 'Bạn có gặp khó khăn gì không, ví dụ âm thanh bị ngắt quãng hoặc màn hình bị đứng?',
+  fbqComment: 'Cảm nhận (hãy viết tự do)',
+  sending: 'Đang gửi dữ liệu. Vui lòng không đóng màn hình…',
+  sentOk: 'Đã gửi dữ liệu.',
+  sentNg: 'Không thể tự động gửi dữ liệu. Vui lòng lưu tệp bằng nút bên dưới và gửi cho người chịu trách nhiệm nghiên cứu qua email.',
+  saveFile: 'Lưu tệp dữ liệu',
+  endTitle: 'Bạn đã vất vả rồi',
+  endBody: 'Đến đây là kết thúc. Xin cảm ơn sự hợp tác của bạn. ID nghiên cứu của bạn là <b>{pid}</b>. Nếu muốn xóa dữ liệu, vui lòng báo ID này cho người chịu trách nhiệm nghiên cứu.',
+  resumeAsk: 'Có phần đang làm dở từ lần trước. Bạn có muốn tiếp tục từ chỗ đó không?',
+  resumeYes: 'Tiếp tục từ chỗ dở', resumeNo: 'Bắt đầu lại từ đầu (dữ liệu lần trước vẫn được giữ lại)',
+  noPhone: 'Màn hình này có vẻ quá nhỏ. Vui lòng mở bằng máy tính.',
+    // 【P2】追加（下訳）
+  close: 'Kết thúc',
+  resumeTooLate: 'Đã quá lâu kể từ lần bắt đầu trước nên không thể tiếp tục. Vui lòng liên hệ người chịu trách nhiệm nghiên cứu (ID: {pid}).',
+  quit: 'Dừng giữa chừng',
+  quitTitle: 'Bạn muốn dừng giữa chừng?',
+  quitBody: 'Bạn có thể dừng bất cứ lúc nào, nhưng trong trường hợp đó chúng tôi không thể trả thù lao. Nếu chỉ muốn nghỉ, bạn có thể tiếp tục từ chỗ đang dở bằng cùng đường liên kết, trong vòng 3 giờ kể từ lúc bắt đầu.<br>Nếu dừng, vui lòng chọn có cho phép sử dụng các câu trả lời cho đến lúc này cho nghiên cứu hay không.',
+  quitKeep: 'Dừng (được phép sử dụng các câu trả lời cho đến lúc này)',
+  quitDelete: 'Dừng (xóa các câu trả lời cho đến lúc này)',
+  quitKept: 'Cảm ơn bạn. Các câu trả lời cho đến lúc này đã được lưu. Nếu sau này muốn xóa, hãy báo ID <b>{pid}</b> cho người chịu trách nhiệm nghiên cứu. Vui lòng đóng trình duyệt.',
+  quitDone: 'Cảm ơn bạn. Các câu trả lời đã được xóa. Vui lòng đóng trình duyệt.',
+  // 【P3】追加
+  chkTitle: "Kiểm tra âm thanh",
+  chkBody: "Tiếng chuông \"ting ting\" đang phát lặp đi lặp lại. Bạn có nghe thấy không?",
+  chkHear: "Nghe thấy",
+  chkNo: "Không nghe thấy",
+  chkHelp: "Vui lòng kiểm tra âm lượng và xem thiết bị có đang ở chế độ tắt tiếng không. Hãy thử kết nối lại tai nghe. Nếu vẫn không nghe thấy, hãy thoát hẳn trình duyệt rồi mở lại trang này. Các câu trả lời cho đến lúc này vẫn được giữ lại.",
+  reTitle: "Kết nối lại âm thanh",
+  reBody: "Âm thanh đã dừng vì bạn rời khỏi màn hình hoặc vì kết nối tai nghe thay đổi. Nhấn \"Tiếp tục\" để bắt đầu lại từ đúng chỗ đó.",
+  resend: "Gửi lại",
+  badLink: "Có vẻ đường liên kết tham gia bị thiếu. Vui lòng mở lại nguyên vẹn đường liên kết đã được gửi cho bạn.",
+  delNg: "Chưa gửi được yêu cầu xóa câu trả lời. Vui lòng kiểm tra kết nối mạng rồi nhấn \"Gửi lại\". Nếu vẫn không gửi được, hãy báo ID <b>{pid}</b> cho người chịu trách nhiệm nghiên cứu.",
+  loading: 'Đang tải âm thanh…', loadFail: 'Không tải được âm thanh. Vui lòng mở lại trang hoặc liên hệ người chịu trách nhiệm nghiên cứu.',
+};
+window.RW_TEXTS.zh = {
+  langName: '中文',
+  chooseLang: '使う言語を選んでください / Chọn ngôn ngữ / 请选择语言',
+  title: '日语语音听辨（长音・促音）',
+  next: '下一步', start: '开始', cont: '继续', back: '返回', submit: '提交',
+  required: '请回答必填项目。',
+  // --- 説明 ---
+  infoTitle: '关于参加本研究的说明',
+  infoBody: `<p>本研究针对每一位学习者，考察其在听辨日语“长音（例：ねーけ）”和“促音（例：ねっけ）”时利用了声音的哪些特征，并检验据此设计的听力练习的效果。</p>
+<ul>
+<li><b>研究负责人</b>：川﨑贵子（法政大学文学部 教授）</li>
+<li><b>内容</b>：您将听到简短的词语，并用屏幕上的按钮选择您听到的词。在练习阶段，作答后会显示正确答案。全程约 {min} 分钟（含休息时间）。</li>
+<li><b>声音与练习</b>：您听到的是对录制的语音或人工语音进行加工后的声音。练习的方法因人而异，效果也存在个人差异。</li>
+<li><b>需要准备</b>：电脑、智能手机或平板电脑中的任意一种；头戴式耳机或入耳式耳机（尽量使用有线耳机）；安静的场所。</li>
+<li><b>负担</b>：持续听音可能会让您感到疲劳。在休息画面中请随意休息。请自行将音量调整到便于听清的程度。如果感到身体不适，您可以随时停止（点击画面右下角的“中途退出”，或关闭浏览器）。</li>
+<li><b>中间音</b>：其中也包含没有正确答案、难以判断属于哪一方的声音。成绩不会用于对您的评价。</li>
+<li><b>自愿原则</b>：参加是自愿的。拒绝参加或中途退出，都不会对您造成任何不利（中途退出时的酬谢，请见下方“酬谢”一项）。</li>
+<li><b>数据</b>：您的回答不附姓名，以研究用ID（{pid}）进行管理。即使在结束之后，只要将ID告知研究负责人，我们就会删除您的数据。但是，在结果公开发表之后，有可能无法删除。</li>
+<li><b>回答的保存位置</b>：您的回答将保存在Google的服务（Google表格）中。服务器可能位于日本境外。您的姓名不会与回答一起保存。</li>
+<li><b>酬谢</b>：完成全部内容的参加者将获得5,000日元。您可以随时中途退出，但在这种情况下，我们无法支付酬谢。</li>
+<li><b>咨询</b>：研究负责人（{contact}）</li>
+</ul>
+<p>详情请阅读另行发送给您的说明文件。</p>`,
+  // --- 同意 ---
+  consentTitle: '同意',
+  consentMain: '我已阅读说明并理解其内容。我同意参加本研究。',
+  consentAge: '我已年满18岁。',
+  consentOptTitle: '以下各项均可自由选择（不选择也可以参加）。',
+  optLink: '允许将我以前参加的感知实验・录音的数据与本次数据进行对照',
+  optLinkId: '以前实验的参与者ID（如果知道）',
+  optOSF: '允许将处理成无法识别个人身份的数据在研究用数据公开网站（OSF）上公开',
+  optContact: '愿意接收今后研究的通知（将由研究负责人另行联系）',
+  yes: '是', no: '否',
+  noConsent: '如果您不同意，到此结束。请关闭浏览器。谢谢您。',
+  // --- 背景の質問 ---
+  bgTitle: '关于您的问题',
+  bgL1: '母语', bgL1Opts: ['越南语', '普通话（标准汉语）', '其他'], bgL1Other: '选择“其他”时，请填写语言名称',
+  bgDialect: '除普通话以外，您还会说的汉语方言（粤语、闽南语、吴语等）。如果没有，请填写“无”',
+  bgAge: '年龄',
+  bgStudyYears: '学习日语的时间（年）',
+  bgJLPT: '日本语能力测试（JLPT）的级别', bgJLPTOpts: ['N1', 'N2', 'N3', 'N4', 'N5', '未参加'],
+  bgJapanMonths: '在日本居住（曾经居住）的时间（月）',
+  bgHearing: '您是否听力不好，或正在因耳部疾病接受治疗？', bgHearingOpts: ['否', '是'],
+  bgPhones: '您现在使用的设备', bgPhonesOpts: ['有线头戴式耳机', '有线入耳式耳机', '无线（蓝牙）', '扬声器', '不清楚'],
+  excluded: '感谢您的协助。本研究不邀请母语不属于招募对象语言的人、听力不好的人、正在接受治疗的人以及未满18岁的人参加。到此结束。请关闭浏览器。',
+  // --- 音量とヘッドホン ---
+  volTitle: '调节音量',
+  volBody: '请戴上耳机。点击下方按钮播放声音，把音量调到听得清楚又不吵的程度。之后请不要再改变音量。',
+  volPlay: '播放声音',
+  hpTitle: '耳机检查',
+  hpBody: '将依次播放3段噪音。其中只有1段，能在噪音中听到<b>微弱的“哔”的音高</b>。请选择那是第几段。共 {n} 次。这种声音不用耳机很难听到。',
+  hpQ: '您在第几段听到了音高？',
+  hpPass: '确认完毕。进入下一步。',
+  hpFail: '您似乎没有听清。请确认耳机是否已正确连接、左右两侧是否都贴合耳朵，然后再试一次。',
+  hpRetry: '再试一次',
+  hpFail2: '请直接继续。',
+  // --- 課題 ---
+  practiceIntro: '<h2>练习</h2><p>您会听到类似“ねけ”“ねーけ”“ねっけ”的声音。请在屏幕上出现的两个选项中，点击您听到的那一个。练习中会显示正确答案。</p>',
+  testIntro: '<h2>{title}</h2><p>您会听到“<b>{a}</b>”或“<b>{b}</b>”中的一个。请点击您听到的那一个。不会显示正确答案。如果拿不准，请选择您觉得更接近的那一个。</p>',
+  trainIntro: '<h2>{title}</h2><p>您会听到“<b>{a}</b>”或“<b>{b}</b>”中的一个。作答后会显示正确答案。请注意听<b>声音的长短</b>。</p>',
+  titlePractice: '练习', titleTest1: '听辨：{task}', titleTest2: '听辨（第2次）：{task}', titleTrain: '练习 {k}：{task}',
+  taskLN: '长音', taskGM: '促音',
+  listen: '请听', which: '是哪一个？',
+  fbOk: '正确：{w}', fbNg: '不对。正确答案是“{w}”',
+  keys: '也可以用键盘的 F（左）・J（右）作答',
+  breakTitle: '休息一下', breakBody: '{N} 次中已完成 {n} 次。准备好后请继续。',
+  // --- 終わり ---
+  fbqTitle: '最后',
+  fbqDiff: '任务有多难？（1 = 简单，5 = 难）',
+  fbqTired: '您有多累？（1 = 不累，5 = 非常累）',
+  fbqTrouble: '是否遇到了声音中断、画面卡住等问题？',
+  fbqComment: '感想（请自由填写）',
+  sending: '正在发送数据。请不要关闭页面…',
+  sentOk: '数据已发送。',
+  sentNg: '无法自动发送数据。请点击下方按钮保存文件，并通过电子邮件发送给研究负责人。',
+  saveFile: '保存数据文件',
+  endTitle: '辛苦了',
+  endBody: '到此全部结束。感谢您的协助。您的研究用ID是 <b>{pid}</b>。如果希望删除数据，请将此ID告知研究负责人。',
+  resumeAsk: '有上次未完成的部分。是否从上次中断处继续？',
+  resumeYes: '从中断处继续', resumeNo: '从头开始（上次的记录会保留）',
+  noPhone: '此屏幕似乎太小。请用电脑打开。',
+    // 【P2】追加（下訳）
+  close: '结束',
+  resumeTooLate: '距离上次开始已经过了较长时间，无法从中断处继续。请联系研究负责人（ID：{pid}）。',
+  quit: '中途退出',
+  quitTitle: '您要中途退出吗？',
+  quitBody: '您可以随时中途退出，但在这种情况下，我们无法支付酬谢。如果只是想休息，在开始后3小时以内，可以通过同一链接从中断处继续。<br>如果退出，请选择是否允许将到目前为止的回答用于研究。',
+  quitKeep: '退出（可以使用到目前为止的回答）',
+  quitDelete: '退出（删除到目前为止的回答）',
+  quitKept: '谢谢您。到目前为止的回答已保存。如日后希望删除，请将ID <b>{pid}</b> 告知研究负责人。请关闭浏览器。',
+  quitDone: '谢谢您。回答已删除。请关闭浏览器。',
+  // 【P3】追加
+  chkTitle: "声音检查",
+  chkBody: "正在反复播放“叮咚”的声音。您能听到吗？",
+  chkHear: "能听到",
+  chkNo: "听不到",
+  chkHelp: "请检查音量以及是否处于静音状态。请尝试重新连接耳机。如果仍然听不到，请完全退出浏览器，然后重新打开本页面。到目前为止的回答仍会保留。",
+  reTitle: "重新连接声音",
+  reBody: "由于您离开了页面，或耳机的连接发生了变化，声音已停止。点击“继续”，将从同一处重新开始。",
+  resend: "重新发送",
+  badLink: "参加用的链接似乎不完整。请重新完整地打开发送给您的链接。",
+  delNg: "尚未能发送删除回答的请求。请检查网络连接，然后点击“重新发送”。如果仍无法发送，请将ID <b>{pid}</b> 告知研究负责人。",
+  loading: '正在加载音频…', loadFail: '无法加载音频。请重新打开页面，或联系研究负责人。',
+};
+</script>
+<script>/* 【P3】参加者用リンク（?p=文字列）から研究用ID を求める。文字列そのものは載せず、ハッシュだけを置く。
+ * 文字列の一覧は「参加者用リンク」の表（公開しない）。 */
+const sha256=s=>{const K=[],H0=[],fr=x=>(x-Math.floor(x))*2**32|0;for(let n=2;K.length<64;n++){let p=1;for(let i=2;i*i<=n;i++)if(n%i===0){p=0;break}if(p){if(H0.length<8)H0.push(fr(Math.sqrt(n)));K.push(fr(Math.cbrt(n)))}}const b=[...(new TextEncoder).encode(s)],L=b.length*8;b.push(128);while(b.length%64!==56)b.push(0);for(let i=7;i>=0;i--)b.push(i>3?0:L>>>8*i&255);const h=H0.slice(),r=(x,n)=>x>>>n|x<<32-n;for(let o=0;o<b.length;o+=64){const w=[];for(let i=0;i<64;i++)w[i]=i<16?b[o+4*i]<<24|b[o+4*i+1]<<16|b[o+4*i+2]<<8|b[o+4*i+3]:(r(w[i-2],17)^r(w[i-2],19)^w[i-2]>>>10)+w[i-7]+(r(w[i-15],7)^r(w[i-15],18)^w[i-15]>>>3)+w[i-16]|0;let[a,c,d,e,f,g,k,l]=h;for(let i=0;i<64;i++){const t=l+(r(f,6)^r(f,11)^r(f,25))+(f&g^~f&k)+K[i]+w[i]|0,u=(r(a,2)^r(a,13)^r(a,22))+(a&c^a&d^c&d)|0;l=k;k=g;g=f;f=e+t|0;e=d;d=c;c=a;a=t+u|0}[a,c,d,e,f,g,k,l].forEach((v,i)=>h[i]=h[i]+v|0)}return h.map(v=>(v>>>0).toString(16).padStart(8,"0")).join("")};
+const LINK = {
+  table: {"087a24a33e6088ae": "04c604ef", "14350af62f25de9c": "d4878f1d", "1f5507322258fe66": "da3f351c", "2a4a3203d5880b2f": "b005603b", "2c21526995e18f06": "b5a066d6", "59b60eeef4fa3a26": "5b021c9c", "69e292d277b5979b": "65b788f0", "717092ef77e5326f": "9987fb7c", "8050a7e5307343c4": "d7b0abe3", "83904b4bdbd40881": "99c3968a", "85e53ba8d62dd12c": "f9a8302c", "8c50abc7d3b0f622": "9aae1193", "9003b02afb6d54e6": "d79e9121", "929abf2451b06210": "47fcd901", "a6b467f053d55dbf": "d4ac33b7", "aa3cb6ec056fc9ad": "7db59d0a", "e0f936d1441ec4f6": "cbdddfba", "e625210fbe206c03": "97793c16", "f20e36451f7b1ed0": "86313d6e", "f458d84204ca9f61": "2966e707"},
+  clean: c => String(c || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16),
+  open(c) {
+    c = LINK.clean(c); const h = LINK.table[sha256('nk1:' + c).slice(0, 16)]; if (!h) return null;
+    const k = sha256('nk2:' + c); let o = '';
+    for (let i = 0; i < h.length; i += 2) o += String.fromCharCode(parseInt(h.substr(i, 2), 16) ^ parseInt(k.substr(i, 2), 16));
+    return /^(PV|PZ|TS)\d\d$/.test(o) ? o : null;
+  },
+};
+</script>
+<script></script>
+</head>
+<body>
+<main>
+<!-- ============ 実験者用の設定画面（URL に pid がないときだけ出る） ============ -->
+<section id="setup" style="display:none">
+  <h1>長音・促音 再重みづけ訓練（パイロット版 2026-12-30）</h1>
+  <p class="mute">参加者には <code>?p=（一人ひとりの文字列）&amp;lang=vi</code> の URL（「参加者用リンク」の表） を渡します。そのときこの画面は出ず、説明・同意 → 背景の質問 → 音量 → ヘッドホン確認 → 練習 → 診断 → 訓練 → 診断 → 感想 → データ送信、の順に進みます。この画面は実験者の動作確認と、データの確認に使います。</p>
+
+  <div class="card" id="resumeCard" style="display:none">
+    <h2>このブラウザに残っているセッション</h2>
+    <div id="resumeList"></div>
+  </div>
+
+  <div class="card">
+    <h2>1. 参加者</h2>
+    <div class="row">
+      <label>参加者ID<input type="text" id="pid" placeholder="例：PV01"></label>
+      <label>母語群（記録用）<select id="group"><option value="VN">ベトナム語</option><option value="ZH">中国語</option><option value="JP">日本語</option><option value="other">その他</option></select></label>
+      <label>訓練条件<select id="cond"><option value="alloc">割付表に従う（表にないIDは無作為）</option><option value="A">A：本人の境界に合わせた2段階</option><option value="B">B：F0 を答えと無関係に変動</option></select></label>
+      <label>画面の言語<select id="lang"><option value="ja">日本語</option><option value="vi">ベトナム語</option><option value="zh">中国語</option></select></label>
+    </div>
+    <p><button id="btnMakeUrl">参加者用の URL を作る</button> <span id="urlOut" class="mute"></span></p>
+    <label><input type="checkbox" id="fullFlow">参加者と同じ流れ（説明・同意・質問・ヘッドホン確認つき）で試す</label>
+  </div>
+
+  <div class="card">
+    <h2>2. 音声</h2>
+    <p class="mute">このファイルと同じ場所の <code>stimuli/</code> フォルダから読みます。ファイルを直接開いたとき（file://）はブラウザが読ませないことがあるので、そのときは下のボタンで刺激フォルダを選んでください。</p>
+    <div class="row">
+      <button id="btnFetch">stimuli/ から読む</button>
+      <label style="flex:0 0 auto"><button id="btnPickDir" type="button">フォルダを選ぶ</button><input type="file" id="pickDir" webkitdirectory multiple style="display:none"></label>
+      <button id="btnSynth">合成音で試す（仮）</button>
+    </div>
+    <p id="audioStatus" class="mute">未読み込み</p>
+    <button id="btnTestSound" disabled>音量の確認（自然発話を1つ再生）</button>
+  </div>
+
+  <details class="card">
+    <summary>詳しい設定（ふだんは触らない。参加者用 URL では PILOT の値が使われる）</summary>
+    <div class="row">
+      <label>診断の試行数（各課題）<input type="number" id="nTest" value="80" min="10" max="200"></label>
+      <label>刺激の選び方<select id="selMode"><option value="adaptive">適応的（QUEST+ 型）</option><option value="grid">格子を順に（ブロック内で無作為）</option></select></label>
+      <label>注意確認（各診断・各課題）<input type="number" id="nAttn" value="2" min="0" max="10"></label>
+    </div>
+    <div class="row">
+      <label>条件A 段階1の試行数<input type="number" id="nTrain1" value="64" min="8"></label>
+      <label>条件A 段階2の試行数<input type="number" id="nTrain2" value="64" min="8"></label>
+      <label>条件B の試行数<input type="number" id="nTrainB" value="128" min="8"></label>
+      <label>休憩の間隔（試行）<input type="number" id="breakEvery" value="32" min="8"></label>
+    </div>
+    <div class="row">
+      <label>W* の事前分布<select id="prior"><option value="flat">一様（|W| 上で一様）</option></select></label>
+      <label>段階1の F0 水準（1〜4、空欄なら事前診断から）<input type="text" id="manualFLN" placeholder="1〜4"></label>
+      <label>乱数のシード（空欄なら自動）<input type="text" id="seed"></label>
+    </div>
+    <hr>
+    <h2>動作確認：仮想の参加者で自動実行</h2>
+    <label><input type="checkbox" id="virt">音を鳴らさず、仮想の参加者が自動で答える</label>
+    <div class="row">
+      <label>真の W（長音）訓練前<input type="number" id="vWLNpre" value="-0.5" step="0.05"></label>
+      <label>訓練後<input type="number" id="vWLNpost" value="-0.15" step="0.05"></label>
+      <label>真の W（促音）訓練前<input type="number" id="vWGMpre" value="0.45" step="0.05"></label>
+      <label>訓練後<input type="number" id="vWGMpost" value="0.45" step="0.05"></label>
+      <label>感度 S<input type="number" id="vS" value="6" step="0.5"></label>
+    </div>
+    <hr>
+    <h2>データファイルから結果を見る</h2>
+    <p class="mute">参加者から届いた <code>data_*.json</code>を読み込むと、推定値の表と CSV を出します。</p>
+    <input type="file" id="importJson" accept=".json,.txt,application/json">
+  </details>
+
+  <div class="card">
+    <button class="primary" id="btnStart">開始</button>
+    <span id="startMsg" class="mute"></span>
+  </div>
+</section>
+
+<!-- ============ 参加者の画面 ============ -->
+<section id="screen" class="card"></section>
+<section id="trial">
+  <div id="prog"><div id="progbar"></div></div>
+  <div id="prompt"></div>
+  <div class="resp"><button id="bL" disabled></button><button id="bR" disabled></button></div>
+  <div id="fb"></div>
+  <p class="mute" id="keysNote"></p>
+</section>
+<p style="text-align:right"><button id="btnQuit" style="display:none;font-size:.85rem;padding:6px 12px"></button></p>
+</main>
+
+<script>
+'use strict';
+const E = window.RWEngine;
+const VERSION = 'pilot-2026-12-30';
+
+/* ============ 【P】パイロットの設定（ここだけ書き換えればよい） ============ */
+const PILOT = {
+  contact: 'kawasaki@hosei.ac.jp',   // 説明画面に出る
+  saveUrl: "https://script.google.com/macros/s/AKfycbxXnthkp231dZnwtAayMdTqS8lnAkXeHA0qv5vJUJbmJ3SaHF4Q2k7VF_vQtnTvaHG8lg/exec",                                     // 【P3】Google Apps Script の URL（/exec で終わる）。空のあいだは、最後にファイルを保存する形になる
+  sendEvery: 16,                                   // 【P3】この試行数ごとに回答を送る
+  expectedMin: 50,                                 // 説明画面に出す所要時間（分）。計画書は「60分以内」
+  trainTask: 'LN',                                 // 計画書どおり長音を訓練し、促音で転移を見る
+  nTest: 80, nAttn: 2, selMode: 'adaptive', prior: 'flat', breakEvery: 32,
+  conditions: {                                    // 計画書の第1期の2条件。訓練の総試行数をそろえる
+    A: { label: '本人の境界に合わせた2段階（段階1：F0を本人の境界に固定 → 段階2：F0の変動を戻す）', phases: [{ stage: 1, n: 64 }, { stage: 2, n: 64 }] },
+    B: { label: 'F0を答えと無関係に変動（最初から全F0水準。Kondaurova & Francis 2010 の Inhibition 型）', phases: [{ stage: 'B', n: 128 }] },
+  },
+  // 割付表：L1 ごとに 2 人ずつの置換ブロック（seed 20261210 で作成）。PV = ベトナム語、PZ = 中国語。
+  alloc: { PV01: 'A', PV02: 'B', PV03: 'A', PV04: 'B', PV05: 'A', PV06: 'B', PV07: 'B', PV08: 'A', PZ01: 'B', PZ02: 'A', PZ03: 'A', PZ04: 'B', PZ05: 'A', PZ06: 'B', PZ07: 'A', PZ08: 'B' },
+  groupFromId: id => /^PV/i.test(id) ? 'VN' : /^PZ/i.test(id) ? 'ZH' : 'other',
+  headphone: { enabled: true, nTrials: 6, passMin: 6, retries: 1 }, // Milne et al. (2021) は 6/6 を推奨。落ちても除外はせず記録のみ（除外の基準は別に決める）
+  // 前後比較の判定基準。仮想参加者 1000 人×条件のシミュレーション（2026-12-10）で、変化なしのときの誤検出が 5% 以下になる値
+  thresholds: { Wstar: 0.95, betaD: 0.975 },
+  l1: ['ZH'],       // 【P4】母語の選択肢。パイロットは普通話が母語の方だけ。ベトナム語も含めるときは ['VN', 'ZH']
+  langs: ['ja', 'zh'],  // 【P4】画面の言語。ベトナム語も含めるときは ['ja', 'vi', 'zh']（ベトナム語の文面は残してある）
+  resumeHours: 3,   // 【P2】中断後に続きから始められる時間（開始から）
+};
+
+/* ============ 刺激の設計（ここを変えれば別の刺激でも使える） ============ */
+// 【P4】2026-12-30 人工の音声（Kokoro-82M ＋ Praat）。F = 女性の声 jf_alpha、M = 男性の声 am_fenrir。q は長さそのもの（ms。長音＝最初の母音、促音＝閉鎖）。
+// 作り方と測定値は「人工の音声/」。12/10版の刺激（SP01・SP03、q は割合）とは別の音なので、結果をそのまま比べない。
+const qCode = q => String(q).padStart(3, '0');
+const CONFIG = {
+  talkers: [{ id: 'F', T: -0.5 }, { id: 'M', T: 0.5 }],
+  tasks: {
+    LN: {
+      name: '長音', labels: ['ねけ', 'ねーけ'],
+      q: { F: [80, 100, 120, 140, 160], M: [80, 100, 120, 140, 160] },
+      f0: [0, 1.333, 2.667, 4], f0Code: ['fall000', 'fall133', 'fall267', 'fall400'], f0Name: 'V1内のF0下降(半音)',
+      file: (t, qi, fi) => `${t}_LN_${qCode(CONFIG.tasks.LN.q[t][qi])}_${CONFIG.tasks.LN.f0Code[fi]}.wav`,
+      attn: t => [{ file: `${t}_LN_060_check.wav`, ans: 0 }, { file: `${t}_LN_200_check.wav`, ans: 1 }],
+      nat: t => [{ file: `${t}_LN_070_easy.wav`, ans: 0 }, { file: `${t}_LN_190_easy.wav`, ans: 1 }],
+    },
+    GM: {
+      name: '促音', labels: ['ねけ', 'ねっけ'],
+      q: { F: [75, 95, 115, 135, 155], M: [75, 95, 115, 135, 155] },
+      f0: [-4, -2, 0, 2, 4], f0Code: ['v2m04', 'v2m02', 'v2p00', 'v2p02', 'v2p04'], f0Name: 'V2−V1のF0差(半音)',
+      file: (t, qi, fi) => `${t}_GM_${qCode(CONFIG.tasks.GM.q[t][qi])}_${CONFIG.tasks.GM.f0Code[fi]}.wav`,
+      attn: t => [{ file: `${t}_GM_055_check.wav`, ans: 0 }, { file: `${t}_GM_195_check.wav`, ans: 1 }],
+      nat: t => [{ file: `${t}_GM_060_easy.wav`, ans: 0 }, { file: `${t}_GM_185_easy.wav`, ans: 1 }],
+    },
+  },
+};
+
+function condList(task) {
+  const c = CONFIG.tasks[task], out = [];
+  const nf = c.f0.length;
+  CONFIG.talkers.forEach(tk => { const qs = c.q[tk.id], nq = qs.length; qs.forEach((q, qi) => c.f0.forEach((f, fi) => out.push({
+    task, qi, fi, q, f0: f, talker: tk.id, T: tk.T, D: -0.5 + qi / (nq - 1), F: -0.5 + fi / (nf - 1), file: c.file(tk.id, qi, fi),
+  }))); });
+  return out;
+}
+function allFiles() {
+  const s = new Set();
+  for (const task of ['LN', 'GM']) {
+    condList(task).forEach(c => s.add(c.file));
+    CONFIG.talkers.forEach(t => { CONFIG.tasks[task].attn(t.id).forEach(a => s.add(a.file)); CONFIG.tasks[task].nat(t.id).forEach(a => s.add(a.file)); });
+  }
+  return [...s];
+}
+
+/* ============ 推定の準備 ============ */
+const GRID = E.makeGrid({ lapse: 0.04 });
+const COND = { LN: condList('LN'), GM: condList('GM') };
+const TABLES = { LN: COND.LN.map(c => E.likelihoodTable(GRID, c)), GM: COND.GM.map(c => E.likelihoodTable(GRID, c)) };
+function priorFor() { return E.makePrior(GRID, null, true); } // 【P】|W| 上で一様。過去の実験の個人別の値を使う分布は、公開するページに個人の値を載せないために外した（2026-12-30）
+
+/* ============ 言語 ============ */
+let LANG = 'ja';
+function T(key, vars) {
+  const L = (window.RW_TEXTS[LANG] || window.RW_TEXTS.ja);
+  let s = (L && L[key] !== undefined) ? L[key] : window.RW_TEXTS.ja[key];
+  if (typeof s === 'string' && vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? vars[k] : m));
+  return s;
+}
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ============ 音声 ============ */
+/* 【P3】音の途切れへの対策（英語の訓練プログラムと同じ考え方）。
+ * 休憩などでしばらく音を出さないと、ブラウザが「動いている」と答えていても音が出ないことがある（Safari など）。
+ *  - ごく小さい雑音を流し続けて、音の出口が眠らないようにする
+ *  - 30 秒以上あいた、画面を離れた、端末が眠った、ヘッドホンの接続が変わった → 音の出口（AudioContext）を作り直し、参加者に「聞こえますか」と確かめる
+ *  - 再生の途中で切れた試行は記録せず、同じ音をもう一度出す */
+const AUDIO_IDLE_MS = 30000;
+let BROKE = false, NEED_CHECK = false, LAST_SOUND = 0, CUT = null;
+function hurt() { if (!AC) return; BROKE = true; if (CUT) CUT(); }
+const dead = () => !AC || BROKE || AC.state !== 'running';
+const stale = () => dead() || Date.now() - LAST_SOUND > AUDIO_IDLE_MS;
+async function revive() {
+  const old = AC, c = AC = new (window.AudioContext || window.webkitAudioContext)();
+  BROKE = false; NEED_CHECK = true; LAST_SOUND = Date.now();
+  c.addEventListener('statechange', () => { if (c === AC && c.state !== 'running') hurt(); });
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { }
+  if (old) try { old.close().catch(() => { }); } catch (e) { }
+  const b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 1e-4;
+  const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(c.destination); s.start();
+  await Promise.race([c.resume().catch(() => { }), sleep(1500)]);
+  return c;
+}
+let BEAT = Date.now();
+setInterval(() => { const n = Date.now(); if (n - BEAT > 8000) hurt(); BEAT = n; }, 2000);
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', hurt);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hurt(); });
+function chime(c) {
+  const r = c.sampleRate, b = c.createBuffer(1, Math.round(r * 1.6), r), d = b.getChannelData(0);
+  [[0, 523.25], [0.35, 659.25]].forEach(([t0, f]) => { for (let i = Math.round(t0 * r); i < d.length; i++) { const t = i / r - t0; d[i] += 0.16 * Math.min(1, t / 0.01) * Math.exp(-t * 5) * Math.sin(2 * Math.PI * f * t); } });
+  for (let i = 0; i < r * 0.05; i++) d[d.length - 1 - i] *= i / (r * 0.05);
+  return b;
+}
+function audioLog(e) { if (S && S.audioLog) S.audioLog.push({ e, trial: S.trials.length + 1, at: new Date().toISOString() }); }
+const quitClosed = async () => { while (QUIT_OPEN || ENDED) await sleep(150); }; // 「途中でやめる」の画面を上書きしない。終了後は先に進まない
+// 音が使える状態になり、参加者が「聞こえる」と答えるまで待つ
+async function ensureSound() {
+  let help = false;
+  while (dead() || NEED_CHECK) {
+    await quitClosed();
+    if (dead()) {
+      audioLog('reconnect');
+      await new Promise(r => showScreen(`<h2>${T('reTitle')}</h2><p>${T('reBody')}</p>`, T('cont'), r)); // 押したときに showScreen が作り直す
+      if (dead()) await revive();
+      await quitClosed();
+    }
+    const c = AC, s = c.createBufferSource(); s.buffer = chime(c); s.loop = true; s.connect(c.destination); s.start();
+    const ok = await new Promise(r => {
+      showScreen(`<h2>${T('chkTitle')}</h2><p>${T('chkBody')}</p>${help ? `<p class="warn">${T('chkHelp')}</p>` : ''}<p><button class="primary" id="btnHear">${T('chkHear')}</button> <button id="btnNoHear">${T('chkNo')}</button></p>`, null);
+      $('btnHear').onclick = () => r(true); $('btnNoHear').onclick = () => r(false);
+    });
+    try { s.stop(); } catch (e) { }
+    LAST_SOUND = Date.now();
+    if (ok) { if (!dead()) NEED_CHECK = false; }
+    else { help = true; audioLog('not_heard'); await revive(); }
+  }
+}
+let AC = null;
+const BUF = {};
+let audioSource = 'none';
+function ctx() { if (!AC) { revive(); NEED_CHECK = false; } else if (AC.state === 'suspended') AC.resume().catch(() => { }); return AC; }
+function setAudioStatus(msg, ok) { const el = document.getElementById('audioStatus'); el.textContent = msg; el.className = ok ? 'ok' : 'mute'; document.getElementById('btnTestSound').disabled = !ok; }
+function missingFiles() { return allFiles().filter(f => !BUF[f]); }
+function reportAudio(src) {
+  const miss = missingFiles(), n = allFiles().length;
+  if (miss.length === 0) { audioSource = src; setAudioStatus(`${n} / ${n} 件を読み込みました（${src}）`, true); }
+  else setAudioStatus(`${miss.length} 件足りません（例：${miss[0]}）。全部そろうまで開始できません。`, false); // 【P】欠けがあると試行の並びが変わるため、全部そろうのを条件にした
+}
+async function decode(arrbuf) { return await new Promise((res, rej) => ctx().decodeAudioData(arrbuf, res, rej)); }
+async function loadFetch() {
+  let ok = 0;
+  const get = async f => {
+    if (window.RW_EMBED) { const b = atob(window.RW_EMBED[f]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; } // 試し用の1ファイル版
+    const r = await fetch('stimuli/' + f); if (!r.ok) throw Error('http ' + r.status); return r.arrayBuffer();
+  };
+  for (let k = 0; k < 3 && missingFiles().length; k++) { // 【P3】電波の弱いところに備え、読めなかった分だけ 3 回まで読み直す
+    if (k) await sleep(1000 * k);
+    await Promise.all(missingFiles().map(async f => { try { BUF[f] = await decode(await get(f)); ok++; } catch (e) { } }));
+  }
+  return ok;
+}
+async function loadPicked(files) {
+  const need = new Set(allFiles());
+  await Promise.all([...files].filter(f => need.has(f.name)).map(async f => { try { BUF[f.name] = await decode(await f.arrayBuffer()); } catch (e) { } }));
+  reportAudio('選んだファイル');
+}
+// 合成音（仮）：動作確認用
+function synthAll() {
+  const sr = 22050, ac = ctx();
+  const make = (v1ms, clos, f0a, f0b, f0v2) => {
+    const segs = [['n', 60, f0a, f0a], ['e', v1ms, f0a, f0b], ['cl', clos, 0, 0], ['b', 12, 0, 0], ['e', 110, f0v2, f0v2 * 0.92]];
+    const tot = segs.reduce((s, x) => s + x[1], 0) + 40, n = Math.round(sr * tot / 1000);
+    const buf = ac.createBuffer(1, n, sr), d = buf.getChannelData(0);
+    let i = 0, ph = 0;
+    for (const [k, ms, fa, fb] of segs) {
+      const m = Math.round(sr * ms / 1000);
+      for (let j = 0; j < m; j++, i++) {
+        const t = j / m; let s = 0;
+        if (k === 'n' || k === 'e') {
+          const f = fa * Math.pow(fb / fa, t); ph += 2 * Math.PI * f / sr;
+          const H = k === 'n' ? [1, .3, .1] : [1, .6, .5, .7, .4, .2, .15];
+          H.forEach((a, h) => s += a * Math.sin((h + 1) * ph));
+          s *= (k === 'n' ? 0.15 : 0.22) * Math.min(1, j / 80, (m - j) / 80);
+        } else if (k === 'b') s = (Math.random() * 2 - 1) * 0.3;
+        d[i] = s;
+      }
+    }
+    return buf;
+  };
+  for (const c of COND.LN) BUF[c.file] = make(c.q, 70, 200, 200 * Math.pow(2, -c.f0 / 12), 200 * Math.pow(2, -c.f0 / 12) * 0.95);
+  for (const c of COND.GM) BUF[c.file] = make(80, c.q, 200, 195, 195 * Math.pow(2, c.f0 / 12));
+  CONFIG.talkers.forEach(t => {
+    const L = CONFIG.tasks.LN, G = CONFIG.tasks.GM;
+    BUF[L.attn(t.id)[0].file] = BUF[L.nat(t.id)[0].file] = make(50, 70, 200, 195, 190);
+    BUF[L.attn(t.id)[1].file] = BUF[L.nat(t.id)[1].file] = make(260, 70, 200, 195, 190);
+    BUF[G.attn(t.id)[0].file] = BUF[G.nat(t.id)[0].file] = make(80, 30, 200, 195, 195);
+    BUF[G.attn(t.id)[1].file] = BUF[G.nat(t.id)[1].file] = make(80, 260, 200, 195, 195);
+  });
+  reportAudio('合成音（仮）');
+}
+// 【P】再生：AudioContext の再開を待ち、onended が来ないときも止まらないよう時間切れを入れた。
+// 音の開始時刻は「予定した開始時刻＋出力の遅れ」から求め、rt_onset_ms をそこから測る。
+// 【P3】途中で切れたときは broken: true を返す
+async function play(buf) {
+  if (!buf || dead()) return { dur: 0, onsetPerf: performance.now(), broken: !!buf };
+  const ac = AC, s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination);
+  const lead = 0.05, startAt = ac.currentTime + lead;
+  const onsetPerf = performance.now() + (lead + (ac.outputLatency || ac.baseLatency || 0)) * 1000;
+  s.start(startAt);
+  const broken = await new Promise(res => {
+    let done = false;
+    const fin = bad => { if (done) return; done = true; clearTimeout(w); CUT = null; try { s.stop(); } catch (e) { } res(bad); };
+    const w = setTimeout(() => { if (ac === AC) BROKE = true; fin(true); }, (lead + buf.duration) * 1000 + 1000);
+    CUT = () => fin(true); s.onended = () => fin(false);
+  });
+  if (!broken) LAST_SOUND = Date.now();
+  return { dur: buf.duration * 1000, onsetPerf, broken };
+}
+
+/* ============ 【P】ヘッドホン確認（Huggins pitch：Milne et al. 2021） ============
+ * 1 秒の白色雑音を 3 つ。うち 1 つだけ、右耳の雑音の 600 Hz ±6% の帯域の位相を 180° ずらす（左耳は元のまま）。
+ * ヘッドホンで聞くとかすかな音の高さが聞こえ、スピーカーでは聞こえにくい。刺激はその場で合成する。 */
+function fft(re, im, inv) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = 2 * Math.PI / len * (inv ? 1 : -1), wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let j = 0; j < len / 2; j++) {
+      const a = i + j, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+      re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } }
+  }
+  if (inv) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+function hugginsBuffer(dichotic) {
+  const ac = ctx(), sr = ac.sampleRate, N = 1 << Math.ceil(Math.log2(sr * 1.0)), len = Math.round(sr * 1.0);
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (let i = 0; i < N; i++) { const u = 1 - Math.random(), v = Math.random(); re[i] = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  const L = Float64Array.from(re);
+  let R = L;
+  if (dichotic) {
+    const r2 = Float64Array.from(re), i2 = new Float64Array(N); fft(r2, i2, false);
+    const lo = 600 * 0.94, hi = 600 * 1.06;
+    for (let k = 1; k < N / 2; k++) { const f = k * sr / N; if (f >= lo && f <= hi) { r2[k] = -r2[k]; i2[k] = -i2[k]; r2[N - k] = -r2[N - k]; i2[N - k] = -i2[N - k]; } }
+    fft(r2, i2, true); R = r2;
+  }
+  let mx = 0; for (let i = 0; i < len; i++) mx = Math.max(mx, Math.abs(L[i]), Math.abs(R[i]));
+  const b = ac.createBuffer(2, len, sr), dl = b.getChannelData(0), dr = b.getChannelData(1), ramp = Math.round(sr * 0.02);
+  for (let i = 0; i < len; i++) { const g = 0.25 / mx * Math.min(1, i / ramp, (len - 1 - i) / ramp); dl[i] = L[i] * g; dr[i] = R[i] * g; }
+  return b;
+}
+async function headphoneCheck() {
+  const H = PILOT.headphone, res = { attempts: [] };
+  for (let att = 0; att <= H.retries; att++) {
+    let correct = 0; const trials = [];
+    for (let t = 0; t < H.nTrials; t++) {
+      const target = Math.floor(Math.random() * 3);
+      await new Promise(r => showScreen(`<h2>${T('hpTitle')}</h2><p>${T('hpBody', { n: H.nTrials })}</p><p class="mute">${t + 1} / ${H.nTrials}</p>`, T('start'), r));
+      $('screen').innerHTML = `<h2>${T('hpTitle')}</h2><p class="mute">${t + 1} / ${H.nTrials}</p><div class="resp hp" id="hpBtns">${[1, 2, 3].map(k => `<button disabled data-k="${k - 1}">${k}</button>`).join('')}</div><p id="hpQ"></p>`;
+      let btns = [...document.querySelectorAll('#hpBtns button')], bad = false;
+      const hpHTML = $('screen').innerHTML;
+      do { // 【P3】途中で切れたら、つなぎ直して 3 つとも聞き直す
+        bad = false;
+        if (dead() || NEED_CHECK) { await ensureSound(); $('screen').innerHTML = hpHTML; btns = [...document.querySelectorAll('#hpBtns button')]; }
+        for (let k = 0; k < 3 && !bad; k++) { btns.forEach((b, j) => b.style.outline = j === k ? '3px solid var(--acc)' : ''); bad = (await play(hugginsBuffer(k === target))).broken; await sleep(500); }
+      } while (bad);
+      btns.forEach(b => { b.style.outline = ''; b.disabled = false; }); $('hpQ').textContent = T('hpQ');
+      const ans = await new Promise(r => btns.forEach(b => b.onclick = () => r(+b.dataset.k)));
+      trials.push({ target: target + 1, answer: ans + 1 }); if (ans === target) correct++;
+    }
+    res.attempts.push({ correct, n: H.nTrials, trials });
+    if (correct >= H.passMin) { res.pass = true; await new Promise(r => showScreen(`<p class="ok">${T('hpPass')}</p>`, T('next'), r)); return res; }
+    if (att < H.retries) await new Promise(r => showScreen(`<p class="warn">${T('hpFail')}</p>`, T('hpRetry'), r));
+  }
+  res.pass = false;
+  await new Promise(r => showScreen(`<p>${T('hpFail2')}</p>`, T('next'), r));
+  return res;
+}
+
+/* ============ セッション ============ */
+let S = null;
+let RNG = null;
+const POST = {};
+const STORE_PREFIX = 'rw_pilot_v2_';            // 【P】参加者ごとに別の保存場所（旧版は1つの場所を上書きしていた）
+const storeKey = pid => STORE_PREFIX + pid;
+let CODE = '';                                   // 【P3】参加者用リンクの文字列（?p=…）
+
+function baseCfg(o) {
+  const seed = o.seed ?? Math.floor(Math.random() * 1e9);
+  const rng = E.mulberry32(seed);
+  const side = rng() < 0.5 ? 0 : 1;
+  const order = rng() < 0.5 ? ['LN', 'GM'] : ['GM', 'LN'];
+  let cond = o.cond;
+  let condSource = 'manual';
+  if (!cond || cond === 'alloc') { cond = PILOT.alloc[o.pid]; condSource = 'alloc'; if (!cond) { cond = rng() < 0.5 ? 'A' : 'B'; condSource = 'random'; } }
+  const C = JSON.parse(JSON.stringify(PILOT.conditions[cond].phases));
+  if (o.nTrain1 && cond === 'A') { C[0].n = o.nTrain1; C[1].n = o.nTrain2; }
+  if (o.nTrainB && cond === 'B') C[0].n = o.nTrainB;
+  return {
+    version: VERSION, pid: o.pid, group: o.group || PILOT.groupFromId(o.pid), lang: o.lang || LANG, seed, side, order, cond, condSource, trainPhases: C,
+    trainTask: PILOT.trainTask, nTest: o.nTest ?? PILOT.nTest, selMode: o.selMode ?? PILOT.selMode, nAttn: o.nAttn ?? PILOT.nAttn, prior: o.prior ?? PILOT.prior,
+    breakEvery: o.breakEvery ?? PILOT.breakEvery, manualF: { LN: o.manualFLN ?? null, GM: null }, virt: !!o.virt, vparams: o.vparams || null,
+    participantMode: !!o.participantMode, thresholds: PILOT.thresholds,
+  };
+}
+function buildPhases(cfg) {
+  const P = [{ type: 'practice' }];
+  cfg.order.forEach(t => P.push({ type: 'test', when: 'pre', task: t }));
+  cfg.trainPhases.forEach(tp => P.push({ type: 'train', stage: tp.stage, n: tp.n, task: cfg.trainTask }));
+  cfg.order.forEach(t => P.push({ type: 'test', when: 'post', task: t }));
+  return P;
+}
+function save() { if (ENDED) return; try { localStorage.setItem(storeKey(S.cfg.pid), JSON.stringify(S)); } catch (e) { } }
+function rngFrom(n) { return E.mulberry32((S.cfg.seed + n * 7919) >>> 0); }
+function rebuildPosteriors() {
+  for (const k in POST) delete POST[k];
+  for (const tr of S.trials) {
+    if (tr.kind !== 'test') continue;
+    const key = tr.when + '_' + tr.task;
+    if (!POST[key]) POST[key] = priorFor(tr.task, S.cfg.prior);
+    E.update(GRID, POST[key], TABLES[tr.task][tr.cidx], tr.resp);
+  }
+}
+
+/* ============ 画面 ============ */
+let SENDING_SCREEN = false;
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function showScreen(html, btnLabel, onNext) {
+  $('setup').style.display = 'none'; $('trial').style.display = 'none';
+  const sc = $('screen'); sc.style.display = 'block';
+  sc.innerHTML = html + (btnLabel ? `<p><button class="primary" id="btnNext">${btnLabel}</button></p>` : '');
+  if (btnLabel) { let used = false; $('btnNext').onclick = async () => { if (used) return; used = true; if (AC && !SENDING_SCREEN && stale()) await revive(); else ctx(); used = false; onNext(); }; } // 【P3】30 秒以上あいたら音の出口を作り直す（ボタンを押したその場でしか作り直せないブラウザがあるため、ここで行う）
+  window.scrollTo(0, 0);
+}
+const taskName = t => T(t === 'LN' ? 'taskLN' : 'taskGM');
+function phaseTitle(p) {
+  if (p.type === 'practice') return T('titlePractice');
+  if (p.type === 'test') return T(p.when === 'pre' ? 'titleTest1' : 'titleTest2', { task: taskName(p.task) });
+  return T('titleTrain', { k: p.stage === 1 ? '1' : p.stage === 2 ? '2' : '', task: taskName(p.task) }).replace(/\s+([：:])/, '$1'); // 条件B は番号なし
+}
+function phaseIntro(p) {
+  const L = p.task ? CONFIG.tasks[p.task].labels : null;
+  if (p.type === 'practice') return T('practiceIntro');
+  if (p.type === 'test') return T('testIntro', { title: phaseTitle(p), a: L[0], b: L[1] });
+  return T('trainIntro', { title: phaseTitle(p), a: L[0], b: L[1] });
+}
+function startSession(cfg, extra) {
+  RNG = E.mulberry32(cfg.seed);
+  S = Object.assign({ version: VERSION, cfg, phases: buildPhases(cfg), phaseIdx: 0, trials: [], boundary: {}, startedAt: new Date().toISOString(), audioSource, phaseTimes: {}, audioLog: [], sent: 0, run: Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }, extra || {});
+  save();
+  if (cfg.participantMode && !cfg.virt) setupQuit();
+  nextPhase();
+}
+const phaseKey = p => p.type === 'practice' ? 'practice' : p.type === 'test' ? `test_${p.when}_${p.task}` : `train${p.stage}_${p.task}`;
+function nextPhase() {
+  save();
+  if (S.phaseIdx >= S.phases.length) return finish();
+  const p = S.phases[S.phaseIdx];
+  if (S.cfg.virt) return runPhase(p);
+  showScreen(phaseIntro(p), T('start'), () => runPhase(p));
+}
+
+/* ---- 各段階の試行列 ---- */
+function practiceList() {
+  const r = rngFrom(1), out = [];
+  for (const task of ['LN', 'GM']) CONFIG.talkers.forEach(t => CONFIG.tasks[task].nat(t.id).forEach(a => out.push({ task, file: a.file, ans: a.ans, talker: t.id })));
+  return E.shuffle(out, r); // 【P】音声の有無で並びが変わらないよう、ここでは絞り込まない
+}
+function trainList(p) {
+  const r = rngFrom(10 + (p.stage === 1 ? 3 : p.stage === 2 ? 6 : 9) + (p.task === 'GM' ? 1 : 0));
+  const C = COND[p.task], mid = (CONFIG.tasks[p.task].q.F.length - 1) / 2;
+  let pool;
+  if (p.stage === 1) { const fi = S.boundary[p.task].fi; pool = C.map((c, i) => i).filter(i => C[i].fi === fi && C[i].qi !== mid); }
+  else pool = C.map((c, i) => i).filter(i => C[i].qi !== mid); // 段階2と条件B：全F0水準。F0 は正解と無関係（長さと完全に交差）
+  if (!pool.length) throw new Error('訓練に使える刺激がありません（F0 水準の指定を確認）'); // 【P】旧版はここで無限ループになりえた
+  const out = [];
+  while (out.length < p.n) out.push(...E.shuffle(pool, r));
+  return out.slice(0, p.n).map(i => ({ cidx: i, ans: C[i].qi > mid ? 1 : 0 }));
+}
+function ensureBoundary(task) {
+  if (S.boundary[task]) return true;
+  const c = CONFIG.tasks[task];
+  const man = S.cfg.manualF[task];
+  if (man !== null && man !== '' && !isNaN(man)) {                       // 【P】手入力は 1 始まり（結果の表示と同じ）、範囲を確かめる
+    const fi = parseInt(man, 10) - 1;
+    if (fi >= 0 && fi < c.f0.length) { S.boundary[task] = { fi, f0: c.f0[fi], source: 'manual' }; return true; }
+  }
+  const post = POST['pre_' + task];
+  if (!post) return false;
+  const Fl = c.f0.map((_, i) => -0.5 + i / (c.f0.length - 1));
+  const b = E.personalBoundary(GRID, post, Fl);
+  S.boundary[task] = { fi: b.best.idx, f0: c.f0[b.best.idx], P_at_mid: b.best.P, all: b.all.map(x => +x.P.toFixed(3)), source: 'pre-test' };
+  return true;
+}
+
+/* ---- 試行の実行 ---- */
+let respond = null;
+function setButtons(task, enabled) {
+  const L = CONFIG.tasks[task].labels, side = S.cfg.side;
+  $('bL').textContent = side === 0 ? L[0] : L[1]; $('bR').textContent = side === 0 ? L[1] : L[0];
+  $('bL').disabled = $('bR').disabled = !enabled;
+}
+const btnToResp = btn => S.cfg.side === 0 ? (btn === 'L' ? 0 : 1) : (btn === 'L' ? 1 : 0);
+let QUIT_OPEN = false, ENDED = false; // 【P2】「途中でやめる」の画面が開いている間・終了後は回答を受け付けない
+$('bL').onclick = () => !QUIT_OPEN && !ENDED && respond && respond('L');
+$('bR').onclick = () => !QUIT_OPEN && !ENDED && respond && respond('R');
+document.addEventListener('keydown', e => { if (!respond || QUIT_OPEN || ENDED) return; if (e.key === 'f' || e.key === 'F') respond('L'); if (e.key === 'j' || e.key === 'J') respond('R'); });
+
+function virtualAnswer(task, when, D, F, Tk, fixedAns) {
+  const v = S.cfg.vparams;
+  if (fixedAns !== undefined && D === null) return Math.random() < 0.97 ? fixedAns : 1 - fixedAns;
+  const W = task === 'LN' ? (when === 'post' ? v.WLNpost : v.WLNpre) : (when === 'post' ? v.WGMpost : v.WGMpre);
+  return E.virtualResponse({ W, S: v.S, b: v.b ?? 0.5, tau: v.tau ?? 1, lapse: v.lapse ?? 0.03 }, { D, F, T: Tk }, Math.random);
+}
+async function oneTrial(task, file, prog, feedbackAns, virtArgs) {
+  if (S.cfg.virt) return { resp: virtArgs(), rt: null, rtOnset: null };
+  let pl, replay = 0;
+  while (true) { // 【P3】音が切れた試行は、同じ音をもう一度出す
+    if (dead() || NEED_CHECK) await ensureSound();
+    await quitClosed();
+    $('screen').style.display = 'none'; $('trial').style.display = 'flex';
+    $('keysNote').textContent = T('keys');
+    $('progbar').style.width = (100 * prog) + '%';
+    $('fb').textContent = ''; $('prompt').textContent = T('listen');
+    setButtons(task, false);
+    await sleep(400);
+    pl = await play(BUF[file]);
+    if (!pl.broken) break;
+    replay++;
+  }
+  setButtons(task, true); $('prompt').textContent = T('which');
+  const tEnable = performance.now();
+  const btn = await new Promise(res => { respond = b => { if (stale()) revive(); res(b); }; });
+  respond = null;
+  const now = performance.now(), away = NEED_CHECK ? 1 : 0; // 【P3】答えるまでに画面を離れた、または 30 秒以上かかった試行の印（反応時間には使わない）
+  setButtons(task, false);
+  const resp = btnToResp(btn);
+  if (feedbackAns !== undefined && feedbackAns !== null) {
+    const L = CONFIG.tasks[task].labels;
+    $('fb').innerHTML = resp === feedbackAns ? `<span class="ok">${T('fbOk', { w: L[feedbackAns] })}</span>` : `<span class="ng">${T('fbNg', { w: L[feedbackAns] })}</span>`;
+    await sleep(1100);
+  } else await sleep(250);
+  return { resp, rt: Math.round(now - tEnable), rtOnset: Math.round(now - pl.onsetPerf), replay, away };
+}
+function record(o) {
+  if (ENDED) return;
+  o.pid = S.cfg.pid; o.group = S.cfg.group; o.cond = S.cfg.cond; o.trial_global = S.trials.length + 1; o.time = new Date().toISOString();
+  o.audio_source = S.cfg.virt ? 'virtual' : audioSource;
+  S.trials.push(o); save();
+  if (S.trials.length % PILOT.sendEvery === 0) sendSoon();
+}
+async function runPhase(p) {
+  const key = phaseKey(p);
+  S.phaseTimes[key] = S.phaseTimes[key] || { start: new Date().toISOString() };
+  const done = S.trials.filter(t => t.phaseKey === key);
+  if (p.type === 'practice') {
+    const list = practiceList();
+    for (let i = done.length; i < list.length; i++) {
+      const it = list[i];
+      if (!BUF[it.file] && !S.cfg.virt) continue;
+      const r = await oneTrial(it.task, it.file, i / list.length, it.ans, () => virtualAnswer(it.task, 'pre', null, null, null, it.ans));
+      record({ phaseKey: key, phase: 'practice', kind: 'practice', task: it.task, talker: it.talker, file: it.file, resp: r.resp, correct_ans: it.ans, correct: +(r.resp === it.ans), rt_ms: r.rt, rt_onset_ms: r.rtOnset, replay: r.replay || 0, away: r.away || 0, n_in_phase: i + 1 });
+    }
+  } else if (p.type === 'test') await runTest(p, key, done);
+  else await runTrain(p, key, done);
+  S.phaseTimes[key].end = new Date().toISOString();
+  S.phaseIdx++;
+  sendSoon();
+  if (S.cfg.virt) { setTimeout(nextPhase, 0); return; }
+  nextPhase();
+}
+async function runTest(p, key, done) {
+  if (done.some(t => t.phaseEnd)) return;           // 【P】終わった診断に戻って試行を足さない
+  const pk = p.when + '_' + p.task;
+  if (!POST[pk]) POST[pk] = priorFor(p.task, S.cfg.prior);
+  const post = POST[pk], C = COND[p.task], r = rngFrom(100 + (p.when === 'post' ? 50 : 0) + (p.task === 'GM' ? 1 : 0) + done.length);
+  const N = S.cfg.nTest;
+  const attnItems = [];
+  for (let k = 0; k < S.cfg.nAttn; k++) {                // 【P】話者と答えが重ならないように（旧版は SP01 = 短い、SP03 = 長い に固定されていた）
+    const t = CONFIG.talkers[Math.floor(rngFrom(400 + k + (p.when === 'post' ? 50 : 0) + (p.task === 'GM' ? 25 : 0))() * CONFIG.talkers.length)].id; // 【P2】話者は項目ごとに無作為
+    const a = CONFIG.tasks[p.task].attn(t)[k % 2]; attnItems.push({ ...a, talker: t });
+  }
+  const ra = rngFrom(200 + (p.when === 'post' ? 50 : 0) + (p.task === 'GM' ? 1 : 0));
+  if (attnItems.length) { const sh = E.shuffle(attnItems, ra); attnItems.splice(0, attnItems.length, ...sh); }
+  const attnAt = new Map();
+  attnItems.forEach((a, k) => { const pos = Math.floor((k + 0.3 + 0.5 * ra()) * N / attnItems.length); attnAt.set(Math.min(N - 1, pos), a); });
+  let nMain = done.filter(t => t.kind === 'test').length;
+  const attnDone = new Set(done.filter(t => t.kind === 'attention').map(t => t.slot));
+  while (nMain < N) {
+    const slot = nMain;
+    if (attnAt.has(slot) && !attnDone.has(slot)) {
+      const a = attnAt.get(slot);
+      if (BUF[a.file] || S.cfg.virt) {
+        const res = await oneTrial(p.task, a.file, nMain / N, null, () => virtualAnswer(p.task, p.when, null, null, null, a.ans));
+        record({ phaseKey: key, phase: 'test', when: p.when, kind: 'attention', slot, task: p.task, talker: a.talker, file: a.file, resp: res.resp, correct_ans: a.ans, correct: +(res.resp === a.ans), rt_ms: res.rt, rt_onset_ms: res.rtOnset, replay: res.replay || 0, away: res.away || 0 });
+      }
+      attnDone.add(slot);
+      continue;
+    }
+    let ci;
+    if (S.cfg.selMode === 'adaptive') ci = E.chooseNext(GRID, post, TABLES[p.task], r, 3);
+    else { const blk = Math.floor(nMain / C.length); const order = E.shuffle([...C.keys()], rngFrom(300 + blk + (p.when === 'post' ? 50 : 0) + (p.task === 'GM' ? 25 : 0))); ci = order[nMain % C.length]; } // 【P】再開しても各ブロックの並びが同じになるように
+    const c = C[ci];
+    const res = await oneTrial(p.task, c.file, nMain / N, null, () => virtualAnswer(p.task, p.when, c.D, c.F, c.T));
+    E.update(GRID, post, TABLES[p.task][ci], res.resp);
+    const sm = E.summarize(GRID, post);
+    nMain++;
+    record({ phaseKey: key, phase: 'test', when: p.when, kind: 'test', task: p.task, n_in_phase: nMain, cidx: ci, talker: c.talker, q: c.q, q_index: c.qi + 1, f0_st: c.f0, f0_index: c.fi + 1, D: c.D, F: c.F, T: c.T, file: c.file, resp: res.resp, rt_ms: res.rt, rt_onset_ms: res.rtOnset, replay: res.replay || 0, away: res.away || 0,
+      Wstar_mean: +sm.Wstar.toFixed(4), Wstar_lo: sm.Wstar_lo, Wstar_hi: sm.Wstar_hi, Wsigned_mean: +sm.Wsigned.toFixed(4), P_F0dominant: +sm.P_F0dominant.toFixed(4), betaD_mean: +sm.betaD.toFixed(3), betaF_mean: +sm.betaF.toFixed(3), phaseEnd: nMain >= N ? 1 : 0 });
+    if (!S.cfg.virt && nMain < N && nMain % S.cfg.breakEvery === 0) await breakScreen(nMain, N);
+  }
+}
+async function runTrain(p, key, done) {
+  if (!ensureBoundary(p.task) && p.stage === 1) {
+    showScreen(`<div class="warn"><h2>段階1の F0 水準が決まっていません</h2><p>事前診断がないため、本人の境界を出せません。この段階は飛ばします。</p></div>`, T('next'), () => { });
+    await new Promise(res => { $('btnNext').onclick = res; });
+    return;
+  }
+  save();
+  const list = trainList(p), C = COND[p.task];
+  for (let i = done.length; i < list.length; i++) {
+    const it = list[i], c = C[it.cidx];
+    const res = await oneTrial(p.task, c.file, i / list.length, it.ans, () => virtualAnswer(p.task, 'pre', c.D, c.F, c.T));
+    record({ phaseKey: key, phase: 'train', stage: p.stage, kind: 'train', task: p.task, n_in_phase: i + 1, cidx: it.cidx, talker: c.talker, q: c.q, q_index: c.qi + 1, f0_st: c.f0, f0_index: c.fi + 1, D: c.D, F: c.F, T: c.T, file: c.file, resp: res.resp, correct_ans: it.ans, correct: +(res.resp === it.ans), rt_ms: res.rt, rt_onset_ms: res.rtOnset, replay: res.replay || 0, away: res.away || 0, boundary_f0_index: S.boundary[p.task] ? S.boundary[p.task].fi + 1 : '' });
+    if (!S.cfg.virt && i + 1 < list.length && (i + 1) % S.cfg.breakEvery === 0) await breakScreen(i + 1, list.length);
+  }
+}
+function breakScreen(n, N) { return new Promise(res => showScreen(`<h2>${T('breakTitle')}</h2><p>${T('breakBody', { n, N })}</p>`, T('cont'), res)); }
+
+/* ============ 結果 ============ */
+function summaryRows() {
+  const rows = [];
+  for (const when of ['pre', 'post']) for (const task of ['LN', 'GM']) {
+    const post = POST[when + '_' + task]; if (!post) continue;
+    const sm = E.summarize(GRID, post);
+    const tr = S.trials.filter(t => t.when === when && t.task === task);
+    const at = tr.filter(t => t.kind === 'attention');
+    rows.push({ pid: S.cfg.pid, group: S.cfg.group, cond: S.cfg.cond, when, task, n_trials: tr.filter(t => t.kind === 'test').length,
+      Wstar_mean: sm.Wstar, Wstar_lo95: sm.Wstar_lo, Wstar_hi95: sm.Wstar_hi, Wsigned_mean: sm.Wsigned, P_F0dominant: sm.P_F0dominant,
+      sensitivity: sm.sens, betaD: sm.betaD, betaF: sm.betaF, bias: sm.bias, talker_effect: sm.talker,
+      attention_correct: at.length ? at.filter(t => t.correct).length + '/' + at.length : '', _abs: sm.absMarg, _bD: E.betaMarg(GRID, post, 'D') });
+  }
+  return rows;
+}
+function changeRows(rows) {
+  const out = [], th = S.cfg.thresholds || PILOT.thresholds;
+  for (const task of ['LN', 'GM']) {
+    const a = rows.find(r => r.when === 'pre' && r.task === task), b = rows.find(r => r.when === 'post' && r.task === task);
+    if (!a || !b) continue;
+    const d = E.probDecrease(a._abs, b._abs), u = E.probIncreaseHist(a._bD, b._bD);
+    out.push({ task, Wstar_pre: a.Wstar_mean, Wstar_post: b.Wstar_mean, Wstar_diff: b.Wstar_mean - a.Wstar_mean, P_Wstar_decrease: d.P, detected_Wstar: d.P >= th.Wstar ? 'yes' : 'no',
+      betaD_pre: a.betaD, betaD_post: b.betaD, P_betaD_increase: u.P, detected_betaD: u.P >= th.betaD ? 'yes' : 'no' });
+  }
+  return out;
+}
+// 【P】訓練の学習曲線：16 試行ごとの正答率（最小限の試行数を見積もるため。計画書の第1期の目的）
+function learningCurve() {
+  const out = [];
+  for (const k of [...new Set(S.trials.filter(t => t.kind === 'train').map(t => t.phaseKey))]) {
+    const tr = S.trials.filter(t => t.phaseKey === k);
+    for (let i = 0; i < tr.length; i += 16) { const b = tr.slice(i, i + 16); out.push({ pid: S.cfg.pid, cond: S.cfg.cond, phase: k, block: i / 16 + 1, trials: `${i + 1}-${i + b.length}`, accuracy: b.filter(t => t.correct).length / b.length }); }
+  }
+  return out;
+}
+const f3 = x => (typeof x === 'number' ? x.toFixed(3) : x ?? '');
+function payload(final) {
+  const rows = S.phaseIdx > 0 ? summaryRows() : [];
+  return { version: VERSION, final: !!final, savedAt: new Date().toISOString(), run: S.run, cfg: S.cfg, audioLog: S.audioLog || [], quit: S.quit || null, consent: S.consent || null, background: S.background || null, headphone: S.headphone || null,
+    boundary: S.boundary, phaseTimes: S.phaseTimes, startedAt: S.startedAt, finishedAt: S.finishedAt || null, feedback: S.feedback || null,
+    summary: rows.map(r => { const o = { ...r }; delete o._abs; delete o._bD; return o; }), change: changeRows(rows), learningCurve: learningCurve(), trials: S.trials };
+}
+/* 【P3】Google スプレッドシートへの送信。まだ届いていない試行だけを送り、届いた数を受け取って進める。
+ * 送れなかったときは手もとに残し、間をあけて送り直す。 */
+const canSend = () => !!(PILOT.saveUrl && CODE);
+async function post(o) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 30000);
+  try {
+    const r = await fetch(PILOT.saveUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ code: CODE, pid: S.cfg.pid, run: S.run, ...o }), signal: c.signal });
+    if (!r.ok) throw Error('http ' + r.status);
+    const j = await r.json(); if (!j.ok) throw Error(j.error || 'refused'); return j;
+  } finally { clearTimeout(t); }
+}
+let CHAIN = Promise.resolve(), RETRY = 0, WAIT = 5000;
+const inLine = f => { const p = CHAIN.then(f); CHAIN = p.catch(() => { }); return p; };
+function sendTrials(final) {
+  return inLine(async () => {
+    const meta = payload(final); delete meta.trials;
+    const n = S.trials.length, from = S.sent || 0;
+    const j = await post({ do: 'put', from, n, final: !!final, meta, trials: S.trials.slice(from) });
+    if (typeof j.n !== 'number') throw Error('bad answer');
+    S.sent = Math.min(j.n, S.trials.length);          // 届いた数。食い違ったときは次にそこから送る
+    if (j.n < n) throw Error('count');
+    WAIT = 5000; save();
+  });
+}
+function sendSoon() {
+  if (!canSend() || ENDED || !S.cfg.participantMode) return;
+  clearTimeout(RETRY);
+  sendTrials(false).catch(() => { if (ENDED) return; clearTimeout(RETRY); RETRY = setTimeout(sendSoon, WAIT); WAIT = Math.min(WAIT * 2, 120000); });
+}
+async function tryThrice(f) { for (let k = 0; k < 3; k++) { if (k) await sleep(1500 * k); try { await f(); return true; } catch (e) { } } return false; }
+function expertHTML() {
+  const rows = summaryRows(), ch = changeRows(rows), th = S.cfg.thresholds || PILOT.thresholds;
+  const bnd = Object.entries(S.boundary).map(([k, v]) => `${CONFIG.tasks[k].name}：F0 水準 ${v.fi + 1}（${CONFIG.tasks[k].f0[v.fi]} 半音${v.source === 'manual' ? '、手入力' : `、中央の長さでの予測 P=${f3(v.P_at_mid)}`}）`).join('<br>');
+  const lc = learningCurve();
+  return `<h2>実験者用の結果（${esc(S.cfg.pid)}、条件 ${S.cfg.cond}）</h2>
+  <div class="scroll"><table><tr><th>診断</th><th>課題</th><th>試行</th><th>W*</th><th>95%区間</th><th>βD</th><th>βF</th><th>P(F0優位)</th><th>注意確認</th></tr>
+  ${rows.map(r => `<tr><td>${r.when === 'pre' ? '訓練前' : '訓練後'}</td><td>${CONFIG.tasks[r.task].name}</td><td>${r.n_trials}</td><td>${f3(r.Wstar_mean)}</td><td>${f3(r.Wstar_lo95)}–${f3(r.Wstar_hi95)}</td><td>${f3(r.betaD)}</td><td>${f3(r.betaF)}</td><td>${f3(r.P_F0dominant)}</td><td>${r.attention_correct}</td></tr>`).join('')}</table></div>
+  ${ch.length ? `<p><b>前後の変化</b>（W* の減少は P ≥ ${th.Wstar}、βD の増加は P ≥ ${th.betaD} で「検出」。どちらも変化なしで誤検出 5% 以下になるようシミュレーションで決めた値。両方を同時に使うと誤検出は最大 8% ほどになる）</p><div class="scroll"><table><tr><th>課題</th><th>W* 前→後</th><th>P(W*減少)</th><th>βD 前→後</th><th>P(βD増加)</th></tr>${ch.map(c => `<tr><td>${CONFIG.tasks[c.task].name}</td><td>${f3(c.Wstar_pre)}→${f3(c.Wstar_post)}</td><td>${f3(c.P_Wstar_decrease)}${c.detected_Wstar === 'yes' ? ' 検出' : ''}</td><td>${f3(c.betaD_pre)}→${f3(c.betaD_post)}</td><td>${f3(c.P_betaD_increase)}${c.detected_betaD === 'yes' ? ' 検出' : ''}</td></tr>`).join('')}</table></div>` : ''}
+  ${bnd ? `<p><b>本人の境界（段階1で固定する F0）</b><br>${bnd}</p>` : ''}
+  ${lc.length ? `<p><b>訓練の正答率（16試行ごと）</b>：${lc.map(x => `${x.phase} ${x.block}: ${(x.accuracy * 100).toFixed(0)}%`).join('、')}</p>` : ''}
+  ${S.headphone ? `<p><b>ヘッドホン確認</b>：${S.headphone.pass ? '合格' : '不合格'}（${S.headphone.attempts.map(a => a.correct + '/' + a.n).join('、')}）</p>` : ''}
+  <p class="mute">音声：${S.cfg.virt ? '仮想参加者' : esc(S.audioSource || audioSource)}。事前分布：${S.cfg.prior}。シード：${S.cfg.seed}。条件の決め方：${S.cfg.condSource}。ボタン：${S.cfg.side === 0 ? '短いほうが左' : '短いほうが右'}。</p>
+  <p><button class="primary" id="dlTrials">試行データ CSV</button> <button id="dlSummary">要約 CSV</button> <button id="dlCurve">学習曲線 CSV</button> <button id="dlJson">全データ JSON</button></p>`;
+}
+function wireExpert() {
+  const rows = summaryRows(), ch = changeRows(rows);
+  const stamp = S.cfg.pid + '_' + (S.startedAt || '').slice(0, 16).replace(/[-:T]/g, '');
+  $('dlTrials').onclick = () => download(`trials_${stamp}.csv`, toCSV(S.trials));
+  $('dlSummary').onclick = () => download(`summary_${stamp}.csv`, toCSV([...rows.map(r => { const o = { ...r }; delete o._abs; delete o._bD; return o; }), ...ch.map(c => ({ pid: S.cfg.pid, group: S.cfg.group, cond: S.cfg.cond, when: 'change', ...c }))]));
+  $('dlCurve').onclick = () => download(`learning_${stamp}.csv`, toCSV(learningCurve()));
+  $('dlJson').onclick = () => download(`data_${stamp}.json`, JSON.stringify(payload(!!S.finishedAt)), 'application/json');
+}
+async function finish() {
+  S.finishedAt = S.finishedAt || new Date().toISOString(); save(); // 課題の終了時刻。送信済みかどうかは S.submitted で見る【P2】
+  if (S.cfg.participantMode && !S.cfg.virt) {
+    if (!S.feedback) S.feedback = await feedbackForm();
+    save();
+    await finalSubmit();
+    return;
+  }
+  showScreen(`<h2>終わりました</h2>` + expertHTML() + `<p><button id="btnNew">設定画面に戻る</button></p>`, null);
+  wireExpert();
+  $('btnNew').onclick = () => { location.href = location.pathname; };
+}
+// 【P2】途中でやめる：データを残すか消すかを本人が選ぶ（計画書「いつでも中断できる」「データを削除する」）
+function setupQuit() {
+  const b = $('btnQuit'); b.textContent = T('quit'); b.style.display = 'inline-block';
+  b.onclick = () => {
+    QUIT_OPEN = true;
+    const keepHTML = $('screen').innerHTML, scShown = $('screen').style.display, trShown = $('trial').style.display;
+    showScreen(`<h2>${T('quitTitle')}</h2><p>${T('quitBody')}</p><p><button class="primary" id="qKeep">${T('quitKeep')}</button> <button id="qDel">${T('quitDelete')}</button> <button id="qBack">${T('back')}</button></p>`, null);
+    $('qBack').onclick = () => { $('screen').innerHTML = keepHTML; $('screen').style.display = scShown; $('trial').style.display = trShown; QUIT_OPEN = false; if (scShown === 'block') location.reload(); };
+    const end = async (del) => {
+      b.style.display = 'none'; ENDED = true; QUIT_OPEN = true;
+      S.quit = { at: new Date().toISOString(), keep: !del };
+      try { localStorage.setItem(storeKey(S.cfg.pid), JSON.stringify(S)); } catch (e) { }
+      clearTimeout(RETRY); SENDING_SCREEN = true;
+      if (del) { S.trials = []; S.background = null; S.feedback = null; }
+      const fin = () => { S.submitted = 'quit'; clearLocal(); showScreen(`<h2>${T('endTitle')}</h2><p>${T(del ? 'quitDone' : 'quitKept', { pid: esc(S.cfg.pid) })}</p>`, null); };
+      if (!canSend()) {
+        if (del) return fin();
+        return offerFile(() => { }, 'quit'); // 送り先がないとき、または送れないときはファイルで受け取る
+      }
+      const go = async () => {
+        showScreen(`<p>${T('sending')}</p>`, null);
+        if (await tryThrice(() => del ? inLine(() => post({ do: 'delete' })) : sendTrials(false))) return fin();
+        if (del) { clearLocal('deletePending'); showScreen(`<p class="warn">${T('delNg', { pid: esc(S.cfg.pid) })}</p>`, T('resend'), go); }
+        else offerFile(go, 'quit');
+      };
+      await go();
+    };
+    $('qKeep').onclick = () => end(false); $('qDel').onclick = () => end(true);
+  };
+}
+async function finalSubmit() {
+  $('btnQuit').style.display = 'none'; clearTimeout(RETRY); SENDING_SCREEN = true;
+  const go = async () => {
+    showScreen(`<p>${T('sending')}</p>`, null);
+    if (await tryThrice(() => sendTrials(true))) {
+      S.submitted = new Date().toISOString(); clearLocal();
+      return showScreen(`<h2>${T('endTitle')}</h2><p class="ok">${T('sentOk')}</p><p>${T('endBody', { pid: esc(S.cfg.pid) })}</p>`, null);
+    }
+    offerFile(go);
+  };
+  if (canSend()) await go(); else offerFile(null);
+}
+// 送れないとき：ファイルに保存して送ってもらう。手もとの記録は残し、開き直せばもう一度送れる
+function offerFile(again) {
+  if (window.RW_EMBED) { S.submitted = 'trial'; clearLocal(); return showScreen(`<h2>${T('endTitle')}</h2><p>試し用の画面はここで終わりです。回答は送っていません。</p>`, null); }
+  const fname = `data_${S.cfg.pid}_${S.startedAt.slice(0, 10).replace(/-/g, '')}.json`;
+  showScreen(`<h2>${T('endTitle')}</h2><p>${T('endBody', { pid: esc(S.cfg.pid) })}</p><p class="warn">${T('sentNg')}</p><p>${again && canSend() ? `<button class="primary" id="btnAgain">${T('resend')}</button> ` : ''}<button id="btnSave">${T('saveFile')}</button></p>`, null);
+  $('btnSave').onclick = () => download(fname, JSON.stringify(payload(!!S.finishedAt)), 'application/json');
+  if ($('btnAgain')) $('btnAgain').onclick = again;
+}
+// 【P2】送信済みならブラウザには ID と送信済みの印だけを残す（共用 PC 対策）
+function clearLocal(mark) { try { localStorage.setItem(storeKey(S.cfg.pid), JSON.stringify({ cfg: { pid: S.cfg.pid }, run: S.run, finishedAt: S.finishedAt, submitted: mark || S.submitted })); } catch (e) { } }
+function toCSV(rows) {
+  const cols = []; rows.forEach(r => Object.keys(r).forEach(k => { if (!cols.includes(k)) cols.push(k); }));
+  const e = v => { if (v === null || v === undefined) return ''; const s = typeof v === 'object' ? JSON.stringify(v) : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return '﻿' + [cols.join(','), ...rows.map(r => cols.map(c => e(r[c])).join(','))].join('\n');
+}
+function download(name, text, type) {
+  const blob = new Blob([text], { type: type || 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+/* ============ 【P】参加者の流れ：説明・同意・質問・感想 ============ */
+function formScreen(html, label, collect) {
+  return new Promise(res => {
+    showScreen(html + `<p id="formMsg" class="ng"></p>`, label, () => { const v = collect(); if (v === null) { $('formMsg').textContent = T('required'); return; } res(v); });
+  });
+}
+const radio = (name, opts, values) => opts.map((o, i) => `<label><input type="radio" name="${name}" value="${esc(values ? values[i] : o)}">${esc(o)}</label>`).join('');
+const rv = name => { const el = document.querySelector(`input[name="${name}"]:checked`); return el ? el.value : null; };
+async function chooseLanguage() {
+  const langs = PILOT.langs.filter(l => window.RW_TEXTS[l]);
+  return await new Promise(res => {
+    showScreen(`<h2>${window.RW_TEXTS.ja.chooseLang}</h2><div class="resp">${langs.map(l => `<button data-l="${l}">${window.RW_TEXTS[l].langName}</button>`).join('')}</div>`, null);
+    document.querySelectorAll('[data-l]').forEach(b => b.onclick = () => res(b.dataset.l));
+  });
+}
+async function consentFlow(pid) {
+  await new Promise(r => showScreen(`<h1>${T('title')}</h1><h2>${T('infoTitle')}</h2>${T('infoBody', { pid: esc(pid), min: PILOT.expectedMin, contact: esc(PILOT.contact) })}`, T('next'), r));
+  const yn = n => radio(n, [T('yes'), T('no')], ['yes', 'no']);
+  const c = await formScreen(`<h2>${T('consentTitle')}</h2>
+    <div class="q"><label><input type="checkbox" id="cMain">${T('consentMain')}</label></div>
+    <div class="q"><label><input type="checkbox" id="cAge">${T('consentAge')}</label></div>
+    <p><b>${T('consentOptTitle')}</b></p>
+    <div class="q"><b>${T('optLink')}</b>${yn('oLink')}<label style="display:block">${T('optLinkId')}<input type="text" id="oLinkId" maxlength="20"></label></div>
+    <div class="q"><b>${T('optOSF')}</b>${yn('oOSF')}</div>
+    <div class="q"><b>${T('optContact')}</b>${yn('oContact')}</div>`, T('next'), () => {
+    // 【P2】任意の項目は選ばなくても進める。選ばなかったものは「いいえ」と同じに扱い、unanswered と記録する
+    const o = { main: $('cMain').checked, age18: $('cAge').checked, linkage: rv('oLink') || 'unanswered', linkageId: $('oLinkId').value.trim(), osf: rv('oOSF') || 'unanswered', futureContact: rv('oContact') || 'unanswered', at: new Date().toISOString() };
+    if (o.linkage !== 'yes') o.linkageId = '';
+    return o;
+  });
+  return c;
+}
+async function backgroundForm() {
+  const L1 = T('bgL1Opts'), J = T('bgJLPTOpts'), H = T('bgHearingOpts'), P = T('bgPhonesOpts');
+  return await formScreen(`<h2>${T('bgTitle')}</h2>
+    <div class="q"><b>${T('bgL1')}</b>${['VN', 'ZH', 'other'].map((v, i) => PILOT.l1.includes(v) || v === 'other' ? radio('bL1', [L1[i]], [v]) : '').join('')}<label style="display:block">${T('bgL1Other')}<input type="text" id="bL1o"></label></div>
+    ${PILOT.l1.includes('ZH') ? `<div class="q"><b>${T('bgDialect')}</b><input type="text" id="bDia" maxlength="60"></div>` : ''}
+    <div class="q"><b>${T('bgAge')}</b><input type="number" id="bAge" min="10" max="99"></div>
+    <div class="q"><b>${T('bgStudyYears')}</b><input type="number" id="bYears" min="0" max="60" step="0.5"></div>
+    <div class="q"><b>${T('bgJLPT')}</b>${radio('bJ', J, ['N1', 'N2', 'N3', 'N4', 'N5', 'none'])}</div>
+    <div class="q"><b>${T('bgJapanMonths')}</b><input type="number" id="bMonths" min="0" max="900"></div>
+    <div class="q"><b>${T('bgHearing')}</b>${radio('bH', H, ['no', 'yes'])}</div>
+    <div class="q"><b>${T('bgPhones')}</b>${radio('bP', P, ['wired_headphones', 'wired_earphones', 'bluetooth', 'speakers', 'unknown'])}</div>`, T('next'), () => {
+    const o = { L1: rv('bL1'), L1other: $('bL1o').value.trim(), dialects: $('bDia') ? $('bDia').value.trim() : '', age: $('bAge').value, studyYears: $('bYears').value, jlpt: rv('bJ'), japanMonths: $('bMonths').value, hearingProblem: rv('bH'), device: rv('bP') }; // 【P2】画面サイズ・ブラウザ情報は計画書にないので記録しない
+    if (!o.L1 || (o.L1 === 'ZH' && !o.dialects) || o.age === '' || o.studyYears === '' || !o.jlpt || o.japanMonths === '' || !o.hearingProblem || !o.device) return null;
+    return o;
+  });
+}
+async function feedbackForm() {
+  const sc = n => radio(n, ['1', '2', '3', '4', '5']);
+  return await formScreen(`<h2>${T('fbqTitle')}</h2>
+    <div class="q"><b>${T('fbqDiff')}</b>${sc('fD')}</div>
+    <div class="q"><b>${T('fbqTired')}</b>${sc('fT')}</div>
+    <div class="q"><b>${T('fbqTrouble')}</b><textarea id="fTr" rows="2"></textarea></div>
+    <div class="q"><b>${T('fbqComment')}</b><textarea id="fC" rows="3"></textarea></div>`, T('submit'), () => ({ difficulty: rv('fD'), fatigue: rv('fT'), trouble: $('fTr').value, comment: $('fC').value }));
+}
+async function volumeScreen() {
+  const f = CONFIG.tasks.LN.nat(CONFIG.talkers[0].id)[1].file;
+  await new Promise(r => {
+    showScreen(`<h2>${T('volTitle')}</h2><p>${T('volBody')}</p><p><button id="btnVol">${T('volPlay')}</button></p>`, T('next'), r);
+    $('btnVol').onclick = async () => { if (stale()) await revive(); const r = await play(BUF[f]); if (!r.broken) NEED_CHECK = false; };
+  });
+}
+async function participantFlow(pid, opts) {
+  opts = opts || {};
+  if (!opts.lang) opts.lang = await chooseLanguage();
+  LANG = opts.lang; document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : LANG;
+  // 前回の続き
+  let saved = null; try { saved = JSON.parse(localStorage.getItem(storeKey(pid))); } catch (e) { }
+  const fresh = saved && saved.startedAt && (Date.now() - Date.parse(saved.startedAt) < PILOT.resumeHours * 3600e3);
+  if (saved && saved.submitted === 'deletePending' && canSend()) { // 【P3】「消す」の連絡が届いていなかったとき、開き直したら送る
+    S = saved; const go = async () => { showScreen(`<p>${T('sending')}</p>`, null); if (await tryThrice(() => inLine(() => post({ do: 'delete' })))) { S.submitted = 'quit'; clearLocal(); showScreen(`<p>${T('quitDone')}</p>`, null); } else showScreen(`<p class="warn">${T('delNg', { pid: esc(pid) })}</p>`, T('resend'), go); };
+    SENDING_SCREEN = true; return go();
+  }
+  if (saved && saved.quit && !saved.submitted && saved.trials) { S = saved; rebuildPosteriors(); ENDED = true; SENDING_SCREEN = true; const go = async () => { showScreen(`<p>${T('sending')}</p>`, null); if (canSend() && await tryThrice(() => sendTrials(false))) { S.submitted = 'quit'; clearLocal(); showScreen(`<p>${T('quitKept', { pid: esc(pid) })}</p>`, null); } else offerFile(go); }; return go(); } // やめたが未送信
+  if (saved && saved.finishedAt && !saved.submitted && saved.trials) { S = saved; rebuildPosteriors(); return finish(); } // 【P2】終わったが未送信 → 感想・送信からやり直す
+  if (saved && !saved.finishedAt && saved.consent && saved.trials && !fresh) { showScreen(`<p class="warn">${T('resumeTooLate', { pid: esc(pid) })}</p>`, null); return; } // 【P2】計画書は「1日、60分以内」
+  if (saved && !saved.finishedAt && saved.consent && saved.trials) {
+    const yes = await new Promise(r => { showScreen(`<p>${T('resumeAsk')}</p><p><button class="primary" id="ry">${T('resumeYes')}</button> <button id="rn">${T('resumeNo')}</button></p>`, null); $('ry').onclick = () => r(true); $('rn').onclick = () => r(false); });
+    if (yes) { showScreen(`<p>${T('loading')}</p>`, null); if (!(await ensureAudio())) { showScreen(`<p class="warn">${T('loadFail')}</p>`, null); return; } S = saved; RNG = E.mulberry32(S.cfg.seed); rebuildPosteriors(); setupQuit(); sendSoon(); return nextPhase(); }
+    try { localStorage.setItem(storeKey(pid) + '_old_' + Date.now(), JSON.stringify(saved)); } catch (e) { } // 消さずに別名で残す
+  }
+  if (saved && saved.submitted && S === null && !opts.allowRepeat) { showScreen(`<h2>${T('endTitle')}</h2><p>${T('endBody', { pid: esc(pid) })}</p>`, null); return; }
+  const consent = await consentFlow(pid);
+  if (!consent.main) { showScreen(`<p>${T('noConsent')}</p>`, null); return; }
+  if (!consent.age18) { showScreen(`<p>${T('excluded')}</p>`, null); return; }
+  const bg = await backgroundForm();
+  // 計画書の対象と除外基準：18歳以上、ベトナム語または中国語が母語、聴覚の障害・治療なし。除外した人のデータは残さない【P2】
+  if (bg.hearingProblem === 'yes' || +bg.age < 18 || bg.L1 === 'other') { showScreen(`<p>${T('excluded')}</p>`, null); return; }
+  showScreen(`<p>${T('loading')}</p>`, null);
+  if (!(await ensureAudio())) { showScreen(`<p class="warn">${T('loadFail')}</p>`, null); return; }
+  await volumeScreen();
+  const hp = PILOT.headphone.enabled ? await headphoneCheck() : null;
+  const cfg = baseCfg({ pid, lang: LANG, participantMode: true, cond: opts.cond, group: bg.L1, ...(opts.short ? { nTest: 10, nTrain1: 8, nTrain2: 8, nTrainB: 16, breakEvery: 8 } : {}) });
+  startSession(cfg, { consent, background: bg, headphone: hp });
+}
+async function ensureAudio() {
+  if (missingFiles().length === 0) return true;
+  await loadFetch();
+  reportAudio('stimuli/');
+  return missingFiles().length === 0;
+}
+
+/* ============ 設定画面の配線 ============ */
+const val = id => $(id).value;
+$('btnFetch').onclick = async () => { ctx(); setAudioStatus('読み込み中…'); const ok = await loadFetch(); if (!ok) setAudioStatus('stimuli/ から読めませんでした。「フォルダを選ぶ」を使ってください。'); else reportAudio('stimuli/'); };
+$('btnPickDir').onclick = () => { ctx(); $('pickDir').click(); };
+$('pickDir').onchange = e => loadPicked(e.target.files);
+$('btnSynth').onclick = () => synthAll();
+$('btnTestSound').onclick = async () => { if (stale()) await revive(); NEED_CHECK = false; play(BUF[CONFIG.tasks.LN.nat('F')[1].file]); };
+$('btnMakeUrl').onclick = () => {
+  const pid = val('pid').trim();
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(pid)) { $('urlOut').textContent = 'ID は英数字 20 字以内にしてください。'; return; }
+  const u = location.origin + location.pathname + `?pid=${encodeURIComponent(pid)}&lang=${val('lang')}`; // 送り先を入れたあとは「参加者用リンク」の表を使う
+  $('urlOut').textContent = u + (PILOT.alloc[pid] ? `（割付表：条件 ${PILOT.alloc[pid]}）` : '（割付表にない ID：条件は無作為）');
+};
+$('btnStart').onclick = () => {
+  const pid = val('pid').trim() || 'test';
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(pid)) { $('startMsg').textContent = 'ID は英数字 20 字以内にしてください。'; return; }
+  const virt = $('virt').checked;
+  if (!virt && missingFiles().length) { $('startMsg').textContent = '先に音声を全部読み込んでください（または仮想の参加者で自動実行）。'; return; }
+  let old = null; try { old = localStorage.getItem(storeKey(pid)); } catch (e) { }
+  if (old && !confirm(`ID ${pid} の記録がこのブラウザに残っています。別名で退避してから新しく始めますか。`)) return; // 【P】黙って上書きしない
+  if (old) try { localStorage.setItem(storeKey(pid) + '_old_' + Date.now(), old); } catch (e) { }
+  try { localStorage.removeItem(storeKey(pid)); } catch (e) { }
+  LANG = val('lang');
+  if ($('fullFlow').checked && !virt) { participantFlow(pid, { lang: LANG, cond: val('cond'), allowRepeat: true }); return; }
+  const num = id => (val(id).trim() === '' ? undefined : +val(id));
+  const cfg = baseCfg({ pid, group: val('group'), lang: LANG, cond: val('cond'), seed: num('seed'), nTest: num('nTest'), selMode: val('selMode'), nAttn: num('nAttn'), prior: val('prior'),
+    nTrain1: num('nTrain1'), nTrain2: num('nTrain2'), nTrainB: num('nTrainB'), breakEvery: num('breakEvery'), manualFLN: val('manualFLN').trim() || null, virt,
+    vparams: { WLNpre: +val('vWLNpre'), WLNpost: +val('vWLNpost'), WGMpre: +val('vWGMpre'), WGMpost: +val('vWGMpost'), S: +val('vS') } });
+  startSession(cfg);
+};
+$('importJson').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    let txt = await f.text(), j;
+    try { j = JSON.parse(txt); } catch (err) { j = JSON.parse(txt.trim().split('\n').pop()); } // JATOS の書き出しで複数行のときは最後の行
+    S = { cfg: j.cfg, trials: j.trials, boundary: j.boundary || {}, headphone: j.headphone, startedAt: j.startedAt, finishedAt: j.finishedAt, phaseIdx: 1, audioSource: '' };
+    rebuildPosteriors();
+    showScreen(`<h2>読み込んだデータ</h2><p class="mute">同意：${esc(JSON.stringify(j.consent))}<br>背景：${esc(JSON.stringify(j.background))}<br>感想：${esc(JSON.stringify(j.feedback))}</p>` + expertHTML() + `<p><button id="btnNew">設定画面に戻る</button></p>`, null);
+    wireExpert(); $('btnNew').onclick = () => location.reload();
+  } catch (err) { $('startMsg').textContent = '読み込めませんでした：' + err.message; }
+};
+function listSaved() {
+  const items = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(STORE_PREFIX)) { const s = JSON.parse(localStorage.getItem(k)); items.push({ k, s }); } } } catch (e) { }
+  if (!items.length) return;
+  $('resumeCard').style.display = 'block';
+  $('resumeList').innerHTML = items.map((it, i) => `<p>${esc(it.k.slice(STORE_PREFIX.length))}：${it.s.trials ? it.s.trials.length : 0} 試行${it.s.finishedAt ? '（完了）' : '（途中）'} <button data-x="${i}">データを保存</button> <button data-d="${i}">消す</button></p>`).join('');
+  document.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { const it = items[+b.dataset.x]; S = it.s; rebuildPosteriors(); download(`data_${it.k.slice(STORE_PREFIX.length)}.json`, JSON.stringify(payload(!!S.finishedAt)), 'application/json'); });
+  document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const it = items[+b.dataset.d]; if (confirm(`${it.k} を消します。元に戻せません。先に「データを保存」しましたか。`)) { localStorage.removeItem(it.k); location.reload(); } }); // 【P】確認してから消す
+}
+
+/* ============ 起動 ============ */
+(async function boot() {
+  const qp = Object.fromEntries(new URLSearchParams(location.search));
+  const lang0 = ['ja', 'vi', 'zh'].includes(qp.lang) ? qp.lang : null;
+  let pid = '';
+  if (qp.p !== undefined) { // 【P3】参加者用リンク
+    pid = LINK.open(qp.p) || '';
+    if (!pid) { const L = window.RW_TEXTS; showScreen(`<p class="warn">${(lang0 ? [lang0] : PILOT.langs).map(l => L[l].badLink).join('<br>')}</p><p>${esc(PILOT.contact)}</p>`, null); return; }
+    CODE = LINK.clean(qp.p);
+  } else if (!PILOT.saveUrl) pid = (qp.pid || '').trim(); // 送り先を入れる前の試しだけ、ID だけの URL でも開ける
+  if (pid) {
+    if (!/^[A-Za-z0-9_-]{1,20}$/.test(pid)) { showScreen('<p class="warn">URL の ID が正しくありません / ID không hợp lệ / ID 无效</p>', null); return; }
+    participantFlow(pid, { lang: lang0 });
+    return;
+  }
+  if (PILOT.saveUrl && !('staff' in qp)) { showScreen(PILOT.langs.map(l => `<p>${window.RW_TEXTS[l].badLink}</p>`).join('') + `<p>${esc(PILOT.contact)}</p>`, null); return; } // 【P3】公開後は ?staff を付けたときだけ設定画面を出す
+  if (window.RW_EMBED) { // 試し用の1ファイル版（公開用には入らない）
+    showScreen(`<h1>試し用の画面</h1><p>参加者と同じ画面が出ます。回答はどこにも送りません。</p><p><button class="primary" id="tS">短い版で試す（各10問、訓練16問）</button> <button id="tL">本番と同じ長さで試す</button></p>`, null);
+    $('tS').onclick = () => participantFlow('TS01', { allowRepeat: true, short: true }); $('tL').onclick = () => participantFlow('TS01', { allowRepeat: true });
+    return;
+  }
+  $('setup').style.display = 'block';
+  listSaved();
+})();
+window.__RW = { CONFIG, COND, GRID, get S() { return S; }, POST, summaryRows, changeRows, learningCurve, synthAll, BUF, PILOT, hurt, get AC() { return AC; }, get sent() { return S && S.sent; }, hugginsBuffer, payload };
+</script>
+</body>
+</html>
