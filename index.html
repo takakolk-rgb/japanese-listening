@@ -35,7 +35,7 @@ details summary{cursor:pointer;font-weight:600}
 #prompt{font-size:1.1rem;min-height:2em}
 .resp{display:flex;gap:22px;justify-content:center;margin:28px 0}
 .resp button{font-size:2rem;min-width:150px;padding:26px 10px;border-radius:16px}
-.hp button{font-size:1.6rem;min-width:90px}
+.hp{gap:12px}.hp button{font-size:1.2rem;min-width:0;flex:1 1 0;max-width:170px;padding:24px 6px}
 #fb{font-size:1.4rem;min-height:2em;font-weight:700}
 .ok{color:var(--ok)}.ng{color:var(--ng)}
 table{border-collapse:collapse;width:100%;font-size:.88rem}
@@ -322,13 +322,14 @@ window.RW_TEXTS = {
     volTitle: '音量の調整',
     volBody: 'ヘッドホンをつけてください。下のボタンで音を鳴らし、はっきり聞こえて、うるさくない音量に合わせてください。このあとは音量を変えないでください。',
     volPlay: '音を鳴らす',
-    hpTitle: 'ヘッドホンの確認',
-    hpBody: '3つの雑音が順に流れます。そのうち1つだけ、雑音の中に<b>かすかな「ピー」という音の高さ</b>が聞こえます。それが何番目だったかを選んでください。全部で {n} 回です。ヘッドホンでないと聞こえにくい音です。',
-    hpQ: '音の高さが聞こえたのは何番目でしたか',
-    hpPass: '確認できました。次に進みます。',
-    hpFail: 'うまく聞き取れなかったようです。ヘッドホンがきちんとつながっているか、左右とも耳に当たっているか確かめて、もう一度やってください。',
-    hpRetry: 'もう一度',
-    hpFail2: 'このまま続けてください。',
+    hpTitle: 'イヤホンの確認',
+    hpBody: '<p>イヤホン（ヘッドホン）を、L を左の耳に、R を右の耳につけてください。</p><p>音が「左だけ」「両方」「右だけ」のどれかから、{n}回鳴ります。どこから聞こえたかを選んでください。</p>',
+    hpListen: '聞く', hpSides: ['左だけ', '両方', '右だけ'], hpWait: 'よく聞いてください。', hpQ: 'どこから聞こえましたか。',
+    hpFailTitle: 'イヤホンを確かめてください', hpSwap: '左と右が、逆になっているようです。左右をつけ替えてください。',
+    hpFail: '音の聞こえる側が、合わないところがありました。次のことを確かめてください。',
+    hpTips: ['スピーカーではなく、イヤホンから音が出ている', '両方の耳につけている', 'L が左の耳、R が右の耳になっている'],
+    hpMono: '端末の設定で「モノラルオーディオ」がオフになっている',
+    hpAgain: '確かめたら、もう一度{n}問お願いします。', hpRetry: 'もう一度聞く',
     // --- 課題 ---
     practiceIntro: '<h2>練習</h2><p>「ねけ」「ねーけ」「ねっけ」のような音が聞こえます。画面に出る2つのうち、聞こえたほうを押してください。練習では正解が表示されます。</p>',
     testIntro: '<h2>{title}</h2><p>「<b>{a}</b>」か「<b>{b}</b>」のどちらかが聞こえます。聞こえたほうを押してください。正解は表示されません。迷ったら、近いと思うほうを選んでください。</p>',
@@ -452,12 +453,13 @@ window.RW_TEXTS.vi = {
   volBody: 'Vui lòng đeo tai nghe. Nhấn nút bên dưới để phát âm thanh, rồi chỉnh âm lượng sao cho nghe rõ mà không quá to. Sau bước này, vui lòng không thay đổi âm lượng.',
   volPlay: 'Phát âm thanh',
   hpTitle: 'Kiểm tra tai nghe',
-  hpBody: 'Ba đoạn tạp âm sẽ được phát lần lượt. Chỉ ở một đoạn trong số đó, bạn sẽ nghe thấy <b>một cao độ "bíp" rất khẽ</b> lẫn trong tạp âm. Hãy chọn xem đó là đoạn thứ mấy. Tổng cộng có {n} lần. Đây là âm khó nghe nếu không dùng tai nghe.',
-  hpQ: 'Bạn nghe thấy cao độ đó ở đoạn thứ mấy?',
-  hpPass: 'Đã kiểm tra xong. Chuyển sang bước tiếp theo.',
-  hpFail: 'Có vẻ bạn chưa nghe được rõ. Vui lòng kiểm tra xem tai nghe đã được kết nối đúng chưa và cả hai bên đã áp vào tai chưa, rồi làm lại một lần nữa.',
-  hpRetry: 'Làm lại',
-  hpFail2: 'Bạn hãy cứ tiếp tục.',
+  hpBody: '<p>Hãy đeo tai nghe: bên L vào tai trái, bên R vào tai phải.</p><p>Âm thanh sẽ phát {n} lần, từ một trong ba phía: "chỉ bên trái", "cả hai bên" hoặc "chỉ bên phải". Hãy chọn phía mà bạn nghe thấy.</p>',
+  hpListen: 'Nghe', hpSides: ['Chỉ bên trái', 'Cả hai bên', 'Chỉ bên phải'], hpWait: 'Hãy nghe kỹ.', hpQ: 'Bạn nghe thấy âm thanh từ phía nào?',
+  hpFailTitle: 'Hãy kiểm tra tai nghe', hpSwap: 'Có vẻ bên trái và bên phải đang bị ngược. Hãy đổi lại hai bên.',
+  hpFail: 'Có một số lần phía nghe được chưa khớp. Hãy kiểm tra những điểm sau.',
+  hpTips: ['Âm thanh phát ra từ tai nghe, không phải từ loa', 'Đã đeo tai nghe ở cả hai tai', 'Bên L ở tai trái, bên R ở tai phải'],
+  hpMono: 'Đã tắt "Âm thanh đơn âm" (Mono Audio) trong phần cài đặt của thiết bị',
+  hpAgain: 'Sau khi kiểm tra, hãy làm lại {n} câu một lần nữa.', hpRetry: 'Nghe lại',
   // --- 課題 ---
   practiceIntro: '<h2>Luyện tập</h2><p>Bạn sẽ nghe các âm như "ねけ", "ねーけ", "ねっけ". Trong hai lựa chọn hiện trên màn hình, hãy nhấn vào từ mà bạn nghe được. Trong phần luyện tập, đáp án đúng sẽ được hiển thị.</p>',
   testIntro: '<h2>{title}</h2><p>Bạn sẽ nghe một trong hai từ "<b>{a}</b>" hoặc "<b>{b}</b>". Hãy nhấn vào từ mà bạn nghe được. Đáp án đúng sẽ không được hiển thị. Nếu phân vân, hãy chọn từ mà bạn thấy gần hơn.</p>',
@@ -560,12 +562,13 @@ window.RW_TEXTS.zh = {
   volBody: '请戴上耳机。点击下方按钮播放声音，把音量调到听得清楚又不吵的程度。之后请不要再改变音量。',
   volPlay: '播放声音',
   hpTitle: '耳机检查',
-  hpBody: '将依次播放3段噪音。其中只有1段，能在噪音中听到<b>微弱的“哔”的音高</b>。请选择那是第几段。共 {n} 次。这种声音不用耳机很难听到。',
-  hpQ: '您在第几段听到了音高？',
-  hpPass: '确认完毕。进入下一步。',
-  hpFail: '您似乎没有听清。请确认耳机是否已正确连接、左右两侧是否都贴合耳朵，然后再试一次。',
-  hpRetry: '再试一次',
-  hpFail2: '请直接继续。',
+  hpBody: '<p>请戴好耳机：L 戴在左耳，R 戴在右耳。</p><p>声音会从“仅左边”“两边”“仅右边”中的某一处响起，共 {n} 次。请选择声音是从哪里听到的。</p>',
+  hpListen: '开始听', hpSides: ['仅左边', '两边', '仅右边'], hpWait: '请仔细听。', hpQ: '声音是从哪里听到的？',
+  hpFailTitle: '请检查耳机', hpSwap: '左右似乎戴反了。请把左右两边换过来。',
+  hpFail: '有些题的左右方向没有对上。请确认以下几点。',
+  hpTips: ['声音是从耳机而不是扬声器中发出的', '两只耳朵都戴好了耳机', 'L 戴在左耳，R 戴在右耳'],
+  hpMono: '设备设置中的“单声道音频”已关闭',
+  hpAgain: '确认后，请再做一次这 {n} 题。', hpRetry: '再听一次',
   // --- 課題 ---
   practiceIntro: '<h2>练习</h2><p>您会听到类似“ねけ”“ねーけ”“ねっけ”的声音。请在屏幕上出现的两个选项中，点击您听到的那一个。练习中会显示正确答案。</p>',
   testIntro: '<h2>{title}</h2><p>您会听到“<b>{a}</b>”或“<b>{b}</b>”中的一个。请点击您听到的那一个。不会显示正确答案。如果拿不准，请选择您觉得更接近的那一个。</p>',
@@ -727,7 +730,7 @@ const LINK = {
 <script>
 'use strict';
 const E = window.RWEngine;
-const VERSION = 'pilot-2026-12-30b';
+const VERSION = 'pilot-2026-12-30c';
 
 /* ============ 【P】パイロットの設定（ここだけ書き換えればよい） ============ */
 const PILOT = {
@@ -744,7 +747,7 @@ const PILOT = {
   // 割付表：L1 ごとに 2 人ずつの置換ブロック（seed 20261210 で作成）。PV = ベトナム語、PZ = 中国語。
   alloc: { PV01: 'A', PV02: 'B', PV03: 'A', PV04: 'B', PV05: 'A', PV06: 'B', PV07: 'B', PV08: 'A', PZ01: 'B', PZ02: 'A', PZ03: 'A', PZ04: 'B', PZ05: 'A', PZ06: 'B', PZ07: 'A', PZ08: 'B' },
   groupFromId: id => /^PV/i.test(id) ? 'VN' : /^PZ/i.test(id) ? 'ZH' : 'other',
-  headphone: { enabled: true, nTrials: 6, passMin: 6, retries: 1 }, // Milne et al. (2021) は 6/6 を推奨。落ちても除外はせず記録のみ（除外の基準は別に決める）
+  headphone: { enabled: true, nTrials: 6, passMin: 5, retries: 1 }, // 左・両方・右の確認。落ちても除外はせず記録のみ
   // 前後比較の判定基準。仮想参加者 1000 人×条件のシミュレーション（2026-12-10）で、変化なしのときの誤検出が 5% 以下になる値
   thresholds: { Wstar: 0.95, betaD: 0.975 },
   l1: ['ZH'],       // 【P4】母語の選択肢。パイロットは普通話が母語の方だけ。ベトナム語も含めるときは ['VN', 'ZH']
@@ -950,63 +953,42 @@ async function play(buf) {
   return { dur: buf.duration * 1000, onsetPerf, broken };
 }
 
-/* ============ 【P】ヘッドホン確認（Huggins pitch：Milne et al. 2021） ============
- * 1 秒の白色雑音を 3 つ。うち 1 つだけ、右耳の雑音の 600 Hz ±6% の帯域の位相を 180° ずらす（左耳は元のまま）。
- * ヘッドホンで聞くとかすかな音の高さが聞こえ、スピーカーでは聞こえにくい。刺激はその場で合成する。 */
-function fft(re, im, inv) {
-  const n = re.length;
-  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
-  for (let len = 2; len <= n; len <<= 1) {
-    const ang = 2 * Math.PI / len * (inv ? 1 : -1), wr = Math.cos(ang), wi = Math.sin(ang);
-    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let j = 0; j < len / 2; j++) {
-      const a = i + j, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
-      re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } }
-  }
-  if (inv) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
-}
-function hugginsBuffer(dichotic) {
-  const ac = ctx(), sr = ac.sampleRate, N = 1 << Math.ceil(Math.log2(sr * 1.0)), len = Math.round(sr * 1.0);
-  const re = new Float64Array(N), im = new Float64Array(N);
-  for (let i = 0; i < N; i++) { const u = 1 - Math.random(), v = Math.random(); re[i] = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
-  const L = Float64Array.from(re);
-  let R = L;
-  if (dichotic) {
-    const r2 = Float64Array.from(re), i2 = new Float64Array(N); fft(r2, i2, false);
-    const lo = 600 * 0.94, hi = 600 * 1.06;
-    for (let k = 1; k < N / 2; k++) { const f = k * sr / N; if (f >= lo && f <= hi) { r2[k] = -r2[k]; i2[k] = -i2[k]; r2[N - k] = -r2[N - k]; i2[N - k] = -i2[N - k]; } }
-    fft(r2, i2, true); R = r2;
-  }
-  let mx = 0; for (let i = 0; i < len; i++) mx = Math.max(mx, Math.abs(L[i]), Math.abs(R[i]));
-  const b = ac.createBuffer(2, len, sr), dl = b.getChannelData(0), dr = b.getChannelData(1), ramp = Math.round(sr * 0.02);
-  for (let i = 0; i < len; i++) { const g = 0.25 / mx * Math.min(1, i / ramp, (len - 1 - i) / ramp); dl[i] = L[i] * g; dr[i] = R[i] * g; }
+/* ============ イヤホンの確認（左だけ・両方・右だけ） ============
+ * 2026-12-30、TKさんの試しで前の方式（Huggins pitch）が難しすぎたため、英語の実験と同じ方式に替えた。
+ * 左・両方・右から 2 回ずつ、計 6 問。5 問以上合えば終わり。足りなければ注意を出して 1 回だけやり直し、どちらでも先へ進む。 */
+function earBuffer(side) { // 0 左だけ、1 両方、2 右だけ
+  const ac = ctx(), sr = ac.sampleRate, len = Math.round(sr * 0.8), ramp = Math.round(sr * 0.03), b = ac.createBuffer(2, len, sr);
+  [side < 2, side > 0].forEach((on, c) => {
+    if (!on) return; const d = b.getChannelData(c);
+    for (let i = 0; i < len; i++) { const w = 2 * Math.PI * 440 * i / sr; d[i] = 0.16 * (Math.sin(w) + 0.35 * Math.sin(2 * w) + 0.15 * Math.sin(3 * w)) * Math.min(1, i / ramp, (len - 1 - i) / ramp); }
+  });
   return b;
 }
+function earOrder() { let a; do a = E.shuffle([0, 0, 1, 1, 2, 2], Math.random); while (a[0] === 1); return a; } // 1 問目は左か右
 async function headphoneCheck() {
-  const H = PILOT.headphone, res = { attempts: [] };
-  for (let att = 0; att <= H.retries; att++) {
-    let correct = 0; const trials = [];
+  const H = PILOT.headphone, res = { type: 'left-both-right', attempts: [] };
+  await new Promise(r => showScreen(`<h2>${T('hpTitle')}</h2>${T('hpBody', { n: H.nTrials })}`, T('hpListen'), r));
+  for (let att = 0; ; att++) {
+    const order = earOrder(), ans = [];
     for (let t = 0; t < H.nTrials; t++) {
-      const target = Math.floor(Math.random() * 3);
-      await new Promise(r => showScreen(`<h2>${T('hpTitle')}</h2><p>${T('hpBody', { n: H.nTrials })}</p><p class="mute">${t + 1} / ${H.nTrials}</p>`, T('start'), r));
-      $('screen').innerHTML = `<h2>${T('hpTitle')}</h2><p class="mute">${t + 1} / ${H.nTrials}</p><div class="resp hp" id="hpBtns">${[1, 2, 3].map(k => `<button disabled data-k="${k - 1}">${k}</button>`).join('')}</div><p id="hpQ"></p>`;
-      let btns = [...document.querySelectorAll('#hpBtns button')], bad = false;
-      const hpHTML = $('screen').innerHTML;
-      do { // 【P3】途中で切れたら、つなぎ直して 3 つとも聞き直す
-        bad = false;
-        if (dead() || NEED_CHECK) { await ensureSound(); $('screen').innerHTML = hpHTML; btns = [...document.querySelectorAll('#hpBtns button')]; }
-        for (let k = 0; k < 3 && !bad; k++) { btns.forEach((b, j) => b.style.outline = j === k ? '3px solid var(--acc)' : ''); bad = (await play(hugginsBuffer(k === target))).broken; await sleep(500); }
+      const draw = () => { $('screen').innerHTML = `<h2>${T('hpTitle')}</h2><p class="mute">${t + 1} / ${H.nTrials}</p><div class="resp hp" id="hpBtns">${T('hpSides').map((w, k) => `<button disabled data-k="${k}">${w}</button>`).join('')}</div><p id="hpQ">${T('hpWait')}</p>`; };
+      draw();
+      let bad;
+      do { // 途中で音が切れたら、つなぎ直して同じ音を聞き直す
+        if (dead() || NEED_CHECK) { await ensureSound(); draw(); }
+        await sleep(600);
+        bad = (await play(earBuffer(order[t]))).broken;
       } while (bad);
-      btns.forEach(b => { b.style.outline = ''; b.disabled = false; }); $('hpQ').textContent = T('hpQ');
-      const ans = await new Promise(r => btns.forEach(b => b.onclick = () => r(+b.dataset.k)));
-      trials.push({ target: target + 1, answer: ans + 1 }); if (ans === target) correct++;
+      const btns = [...document.querySelectorAll('#hpBtns button')];
+      btns.forEach(b => b.disabled = false); $('hpQ').textContent = T('hpQ');
+      ans.push(await new Promise(r => btns.forEach(b => b.onclick = () => { btns.forEach(x => x.disabled = true); r(+b.dataset.k); })));
     }
-    res.attempts.push({ correct, n: H.nTrials, trials });
-    if (correct >= H.passMin) { res.pass = true; await new Promise(r => showScreen(`<p class="ok">${T('hpPass')}</p>`, T('next'), r)); return res; }
-    if (att < H.retries) await new Promise(r => showScreen(`<p class="warn">${T('hpFail')}</p>`, T('hpRetry'), r));
+    const correct = ans.filter((x, i) => x === order[i]).length, swap = ans.filter((x, i) => x === 2 - order[i]).length >= 5;
+    res.attempts.push({ correct, n: H.nTrials, swap, trials: order.map((k, i) => ({ target: ['L', 'both', 'R'][k], answer: ['L', 'both', 'R'][ans[i]] })) });
+    res.pass = correct >= H.passMin;
+    if (res.pass || att >= H.retries) return res;
+    await new Promise(r => showScreen(`<h2>${T('hpFailTitle')}</h2>` + (swap ? `<p>${T('hpSwap')}</p>` : `<p>${T('hpFail')}</p><ul>${T('hpTips').map(x => `<li>${x}</li>`).join('')}${ans.every(x => x === 1) ? `<li>${T('hpMono')}</li>` : ''}</ul>`) + `<p>${T('hpAgain', { n: H.nTrials })}</p>`, T('hpRetry'), r));
   }
-  res.pass = false;
-  await new Promise(r => showScreen(`<p>${T('hpFail2')}</p>`, T('next'), r));
-  return res;
 }
 
 /* ============ セッション ============ */
@@ -1633,7 +1615,7 @@ function listSaved() {
   $('setup').style.display = 'block';
   listSaved();
 })();
-window.__RW = { CONFIG, COND, GRID, get S() { return S; }, POST, summaryRows, changeRows, learningCurve, synthAll, BUF, PILOT, hurt, get AC() { return AC; }, get sent() { return S && S.sent; }, hugginsBuffer, payload };
+window.__RW = { CONFIG, COND, GRID, get S() { return S; }, POST, summaryRows, changeRows, learningCurve, synthAll, BUF, PILOT, hurt, get AC() { return AC; }, get sent() { return S && S.sent; }, earBuffer, payload };
 </script>
 </body>
 </html>
